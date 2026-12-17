@@ -16,7 +16,7 @@ all: app
 $(MIGSRC) $(GEN)/mach_exc.h: | $(GEN)
 	cd $(GEN) && mig -arch arm64 -server mach_excServer.c -user mach_excUser.c -header mach_exc.h \
 	    -sheader mach_excServer.h "$(SDK)/usr/include/mach/mach_exc.defs"
-$(GEN) build/test:
+build $(GEN) build/test:
 	mkdir -p $@
 
 # The library, loaded with DYLD_INSERT_LIBRARIES (Steam launch options): the game's files stay untouched.
@@ -25,7 +25,7 @@ build/libpoe2controller.dylib: $(LIB_SRC) $(LIB_HDR) $(MIGSRC)
 	    -o $@ $(LIB_SRC) $(MIGSRC) $(FRAMEWORKS)
 	codesign -f -s - $@
 
-build/verify: tools/verify.c src/resolver.h src/sigs.h
+build/verify: tools/verify.c src/resolver.h src/sigs.h | build
 	clang -O2 -Wall -Wextra -Werror -o $@ tools/verify.c
 
 # Regenerate signatures from the reference build (only when moving to a new game build; review the diff).
@@ -113,7 +113,7 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 VERSION := 0.1.0
 APP := build/PoE2 Mac Controller.app
 APP_SRC := app/main.m app/Installer.m app/SteamConfig.m
-build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h
+build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h | build
 	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -o $@ $(APP_SRC) -framework AppKit
 # The app icon, every size macOS uses, from the logo.
 build/AppIcon.icns: assets/logo.png
