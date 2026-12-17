@@ -1,0 +1,171 @@
+"Action Manifest"
+{
+	"configurations"
+	{
+		"controller_xbox360"
+		{
+			"0"
+			{
+				"path"		"layout_xbox360.vdf"
+			}
+		}
+		"controller_xboxone"
+		{
+			"0"
+			{
+				"path"		"layout_xboxone.vdf"
+			}
+		}
+		"controller_xboxelite"
+		{
+			"0"
+			{
+				"path"		"layout_xboxelite.vdf"
+			}
+		}
+		"controller_ps3"
+		{
+			"0"
+			{
+				"path"		"layout_ps3.vdf"
+			}
+		}
+		"controller_ps4"
+		{
+			"0"
+			{
+				"path"		"layout_ps4.vdf"
+			}
+		}
+		"controller_ps5"
+		{
+			"0"
+			{
+				"path"		"layout_ps5.vdf"
+			}
+		}
+		"controller_ps5_edge"
+		{
+			"0"
+			{
+				"path"		"layout_ps5_edge.vdf"
+			}
+		}
+		"controller_switch_pro"
+		{
+			"0"
+			{
+				"path"		"layout_switch_pro.vdf"
+			}
+		}
+		"controller_switch2_pro"
+		{
+			"0"
+			{
+				"path"		"layout_switch2_pro.vdf"
+			}
+		}
+		"controller_switch_joycon_pair"
+		{
+			"0"
+			{
+				"path"		"layout_switch_joycon_pair.vdf"
+			}
+		}
+		"controller_generic"
+		{
+			"0"
+			{
+				"path"		"layout_generic.vdf"
+			}
+		}
+		"controller_neptune"
+		{
+			"0"
+			{
+				"path"		"layout_neptune.vdf"
+			}
+		}
+		"controller_steamcontroller_gordon"
+		{
+			"0"
+			{
+				"path"		"layout_steamcontroller_gordon.vdf"
+			}
+		}
+	}
+	"actions"
+	{
+		"Gamepad"
+		{
+			"title"		"#Set_Gamepad"
+			"legacy_set"		"0"
+			"StickPadGyro"
+			{
+				"left_stick"
+				{
+					"title"		"#Action_left_stick"
+					"input_mode"		"joystick_move"
+				}
+				"right_stick"
+				{
+					"title"		"#Action_right_stick"
+					"input_mode"		"joystick_move"
+				}
+			}
+			"AnalogTrigger"
+			{
+				"left_trigger"		"#Action_left_trigger"
+				"right_trigger"		"#Action_right_trigger"
+			}
+			"Button"
+			{
+				"a"		"#Action_a"
+				"b"		"#Action_b"
+				"x"		"#Action_x"
+				"y"		"#Action_y"
+				"lb"		"#Action_lb"
+				"rb"		"#Action_rb"
+				"start"		"#Action_start"
+				"back"		"#Action_back"
+				"l3"		"#Action_l3"
+				"r3"		"#Action_r3"
+				"dpad_up"		"#Action_dpad_up"
+				"dpad_down"		"#Action_dpad_down"
+				"dpad_left"		"#Action_dpad_left"
+				"dpad_right"		"#Action_dpad_right"
+				"lt_click"		"#Action_lt_click"
+				"rt_click"		"#Action_rt_click"
+			}
+		}
+	}
+	"localization"
+	{
+		"english"
+		{
+			"Title"		"PoE2 Mac gamepad"
+			"Description"		"Standard gamepad layout for the poe2-mac-controller library."
+			"Set_Gamepad"		"Gamepad"
+			"Action_a"		"A"
+			"Action_b"		"B"
+			"Action_x"		"X"
+			"Action_y"		"Y"
+			"Action_lb"		"Left bumper"
+			"Action_rb"		"Right bumper"
+			"Action_start"		"Start / Menu"
+			"Action_back"		"Back / View"
+			"Action_l3"		"Left stick click"
+			"Action_r3"		"Right stick click"
+			"Action_dpad_up"		"D-pad up"
+			"Action_dpad_down"		"D-pad down"
+			"Action_dpad_left"		"D-pad left"
+			"Action_dpad_right"		"D-pad right"
+			"Action_lt_click"		"Left trigger (full pull)"
+			"Action_rt_click"		"Right trigger (full pull)"
+			"Action_left_stick"		"Left stick"
+			"Action_right_stick"		"Right stick"
+			"Action_left_trigger"		"Left trigger"
+			"Action_right_trigger"		"Right trigger"
+		}
+	}
+}

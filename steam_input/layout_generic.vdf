@@ -1,0 +1,377 @@
+"controller_mappings"
+{
+	"version"		"3"
+	"revision"		"1"
+	"title"		"#Title"
+	"description"		"#Description"
+	"controller_type"		"controller_generic"
+	"actions"
+	{
+		"Gamepad"
+		{
+			"title"		"#Set_Gamepad"
+			"legacy_set"		"0"
+			"StickPadGyro"
+			{
+				"left_stick"
+				{
+					"title"		"#Action_left_stick"
+					"input_mode"		"joystick_move"
+				}
+				"right_stick"
+				{
+					"title"		"#Action_right_stick"
+					"input_mode"		"joystick_move"
+				}
+			}
+			"AnalogTrigger"
+			{
+				"left_trigger"		"#Action_left_trigger"
+				"right_trigger"		"#Action_right_trigger"
+			}
+			"Button"
+			{
+				"a"		"#Action_a"
+				"b"		"#Action_b"
+				"x"		"#Action_x"
+				"y"		"#Action_y"
+				"lb"		"#Action_lb"
+				"rb"		"#Action_rb"
+				"start"		"#Action_start"
+				"back"		"#Action_back"
+				"l3"		"#Action_l3"
+				"r3"		"#Action_r3"
+				"dpad_up"		"#Action_dpad_up"
+				"dpad_down"		"#Action_dpad_down"
+				"dpad_left"		"#Action_dpad_left"
+				"dpad_right"		"#Action_dpad_right"
+				"lt_click"		"#Action_lt_click"
+				"rt_click"		"#Action_rt_click"
+			}
+		}
+	}
+	"localization"
+	{
+		"english"
+		{
+			"Title"		"PoE2 Mac gamepad"
+			"Description"		"Standard gamepad layout for the poe2-mac-controller library."
+			"Set_Gamepad"		"Gamepad"
+			"Action_a"		"A"
+			"Action_b"		"B"
+			"Action_x"		"X"
+			"Action_y"		"Y"
+			"Action_lb"		"Left bumper"
+			"Action_rb"		"Right bumper"
+			"Action_start"		"Start / Menu"
+			"Action_back"		"Back / View"
+			"Action_l3"		"Left stick click"
+			"Action_r3"		"Right stick click"
+			"Action_dpad_up"		"D-pad up"
+			"Action_dpad_down"		"D-pad down"
+			"Action_dpad_left"		"D-pad left"
+			"Action_dpad_right"		"D-pad right"
+			"Action_lt_click"		"Left trigger (full pull)"
+			"Action_rt_click"		"Right trigger (full pull)"
+			"Action_left_stick"		"Left stick"
+			"Action_right_stick"		"Right stick"
+			"Action_left_trigger"		"Left trigger"
+			"Action_right_trigger"		"Right trigger"
+		}
+	}
+	"group"
+	{
+		"id"		"0"
+		"mode"		"four_buttons"
+		"inputs"
+		{
+			"button_a"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad a, A"
+						}
+					}
+				}
+			}
+			"button_b"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad b, B"
+						}
+					}
+				}
+			}
+			"button_x"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad x, X"
+						}
+					}
+				}
+			}
+			"button_y"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad y, Y"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"1"
+		"mode"		"dpad"
+		"inputs"
+		{
+			"dpad_north"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad dpad_up, D-pad up"
+						}
+					}
+				}
+			}
+			"dpad_south"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad dpad_down, D-pad down"
+						}
+					}
+				}
+			}
+			"dpad_west"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad dpad_left, D-pad left"
+						}
+					}
+				}
+			}
+			"dpad_east"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad dpad_right, D-pad right"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"2"
+		"mode"		"joystick_move"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad l3, Left stick click"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Gamepad"		"left_stick"
+		}
+	}
+	"group"
+	{
+		"id"		"3"
+		"mode"		"joystick_move"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad r3, Right stick click"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Gamepad"		"right_stick"
+		}
+	}
+	"group"
+	{
+		"id"		"4"
+		"mode"		"trigger"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad lt_click, Left trigger (full pull)"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Gamepad"		"left_trigger"
+		}
+	}
+	"group"
+	{
+		"id"		"5"
+		"mode"		"trigger"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad rt_click, Right trigger (full pull)"
+						}
+					}
+				}
+			}
+		}
+		"gameactions"
+		{
+			"Gamepad"		"right_trigger"
+		}
+	}
+	"group"
+	{
+		"id"		"6"
+		"mode"		"switches"
+		"inputs"
+		{
+			"button_escape"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad start, Start / Menu"
+						}
+					}
+				}
+			}
+			"button_menu"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad back, Back / View"
+						}
+					}
+				}
+			}
+			"left_bumper"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad lb, Left bumper"
+						}
+					}
+				}
+			}
+			"right_bumper"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad rb, Right bumper"
+						}
+					}
+				}
+			}
+		}
+	}
+	"preset"
+	{
+		"id"		"0"
+		"name"		"Gamepad"
+		"group_source_bindings"
+		{
+			"0"		"button_diamond active"
+			"1"		"dpad active"
+			"2"		"joystick active"
+			"3"		"right_joystick active"
+			"4"		"left_trigger active"
+			"5"		"right_trigger active"
+			"6"		"switch active"
+		}
+	}
+}
