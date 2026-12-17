@@ -98,6 +98,7 @@ Then delete the app.
 |---|---|
 | "This game version isn't supported yet" | The game was updated in a way that needs a new release. The game still runs normally, just without controller support. Watch this repository for an update. |
 | The controller does nothing | Check that Steam sees it (*Steam → Settings → Controller*), and that Steam Input is on for Path of Exile 2. Open the app: all four lines should be checked. |
+| The controller is detected but buttons do nothing in game | Steam is probably using another controller layout for Path of Exile 2 (for example one made earlier for keyboard and mouse mapping). In Steam, right-click Path of Exile 2 → *Properties → Controller* and click **Controller Configurator**: it shows the layout in use, which should be **PoE2 Mac gamepad**, this tool's default layout for the game. Then restart the game. The log says `Steam's layout binds only …` when this is the cause. |
 | The app says Steam isn't set up | Quit Steam completely (*Steam → Quit Steam*), then click Install again. |
 | No rumble | Check the game's vibration settings in *Options → Input*, and that your controller's rumble works in Steam's controller test. |
 | Anything else | Click **Show Log** in the app and attach the log to an [issue](https://github.com/Hoipang/poe2-mac-controller/issues). It contains no account details, but your Mac username appears in file paths. |

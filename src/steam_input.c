@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <math.h>
 
 #include "log.h"
 
@@ -38,6 +39,11 @@ static struct {
     int (*type)(void *, uint64_t);
     void (*led)(void *, uint64_t, uint8_t, uint8_t, uint8_t, unsigned);
     void (*vibrate)(void *, uint64_t, unsigned short, unsigned short);
+    int (*digital_origins)(void *, uint64_t, uint64_t, uint64_t, int *);  // optional: diagnostics only
+    int (*analog_origins)(void *, uint64_t, uint64_t, uint64_t, int *);
+    const char *(*origin_name)(void *, int);
+    uint64_t (*current_set)(void *, uint64_t);
+    bool (*binding_revision)(void *, uint64_t, int *, int *);
 } api;
 
 static void *si;          // ISteamInput*
@@ -80,6 +86,11 @@ static bool resolve_api(void) {
     SYM(led, "SteamAPI_ISteamInput_SetLEDColor");
     SYM(vibrate, "SteamAPI_ISteamInput_TriggerVibration");
 #undef SYM
+    *(void **)&api.digital_origins = dlsym(RTLD_DEFAULT, "SteamAPI_ISteamInput_GetDigitalActionOrigins");
+    *(void **)&api.analog_origins = dlsym(RTLD_DEFAULT, "SteamAPI_ISteamInput_GetAnalogActionOrigins");
+    *(void **)&api.origin_name = dlsym(RTLD_DEFAULT, "SteamAPI_ISteamInput_GetStringForActionOrigin");
+    *(void **)&api.current_set = dlsym(RTLD_DEFAULT, "SteamAPI_ISteamInput_GetCurrentActionSet");
+    *(void **)&api.binding_revision = dlsym(RTLD_DEFAULT, "SteamAPI_ISteamInput_GetControllerBindingRevision");
     return true;
 }
 
@@ -150,6 +161,94 @@ static bool resolved(void) {
 
 static float clamp1(float v) { return v > 1 ? 1 : v < -1 ? -1 : v; }
 
+// Diagnostics, once per controller: does Steam's layout for it bind our actions, and does any input ever arrive?
+// Steam applies the library's layout ("PoE2 Mac gamepad") only while the player hasn't picked another layout for the
+// game; with another one, our actions are unbound and the game sees a controller that never presses anything.
+#define LAYOUT_HINT "Check: in Steam, right-click Path of Exile 2 > Properties > Controller > Controller Configurator, which shows the layout in use; it should be \"PoE2 Mac gamepad\", this tool's default layout for the game. Then restart the game."
+static struct { uint64_t handle; double since; bool checked, input, hinted, moved[4]; uint16_t prev; int logged; } seen[SI_MAX];
+static _Atomic uint64_t presses;
+uint64_t si_presses(void) { return presses; }
+#define PRESS_LOG_MAX 40  // presses logged one by one per controller; after that they are only counted
+
+static void origin_text(char *out, size_t size, int count, const int *origins) {
+    out[0] = 0;
+    for (int k = 0; k < count && k < 3; k++) {
+        const char *n = api.origin_name ? api.origin_name(si, origins[k]) : NULL;
+        char one[48];
+        if (n && *n) snprintf(one, sizeof one, "%s%s", k ? "+" : "", n);
+        else snprintf(one, sizeof one, "%s#%d", k ? "+" : "", origins[k]);
+        strlcat(out, one, size);
+    }
+}
+
+static void check_bindings(uint64_t h, int type) {
+    const char *model = si_type_name(type);
+    int major = -1, minor = -1;
+    if (api.binding_revision && api.binding_revision(si, h, &major, &minor))
+        pg_log("steam input: %s: Steam's layout revision %d.%d (this tool's layout is 1.x)", model, major, minor);
+    else if (api.binding_revision) pg_log("steam input: %s: Steam has no layout loaded for this controller yet", model);
+    if (api.current_set) {
+        uint64_t cur = api.current_set(si, h);
+        pg_log("steam input: %s: active action set %s", model, cur == set ? "\"Gamepad\" (ours)" : cur ? "is another set" : "none");
+    }
+    if (!api.digital_origins || !api.analog_origins) return;
+    int origins[8], bound = 0, total = (int)NBUTTONS + 4;
+    char missing[256] = "", map[1400] = "", one[160], names[120];
+    for (unsigned k = 0; k < NBUTTONS + 4; k++) {
+        const bool digital = k < NBUTTONS;
+        const char *name = digital ? BUTTONS[k].name : ANALOGS[k - NBUTTONS];
+        int n = digital ? api.digital_origins(si, h, set, button_h[k], origins)
+                        : api.analog_origins(si, h, set, analog_h[k - NBUTTONS], origins);
+        if (n > 8) n = 8;
+        if (n > 0) { bound++; origin_text(names, sizeof names, n, origins); snprintf(one, sizeof one, " %s=%s", name, names); }
+        else { snprintf(one, sizeof one, " %s=-", name); strlcat(missing, " ", sizeof missing); strlcat(missing, name, sizeof missing); }
+        strlcat(map, one, sizeof map);
+    }
+    pg_log("steam input: %s: bindings:%s", model, map);
+    if (bound == total) pg_log("steam input: %s: Steam's layout binds all %d actions", model, total);
+    else pg_log("steam input: %s: Steam's layout binds only %d of %d actions (unbound:%s). Steam is using another "
+                "controller layout for this game. " LAYOUT_HINT, model, bound, total, missing);
+}
+
+static void diagnose(const si_pad_t *p) {
+    int free_i = -1, i;
+    for (i = 0; i < SI_MAX && seen[i].handle != p->handle; i++)
+        if (free_i < 0 && !seen[i].handle) free_i = i;
+    if (i == SI_MAX) {
+        if (free_i < 0) return;
+        i = free_i; seen[i].handle = p->handle; seen[i].since = now();
+        seen[i].checked = seen[i].input = seen[i].hinted = false;
+        memset(seen[i].moved, 0, sizeof seen[i].moved); seen[i].prev = 0; seen[i].logged = 0;
+    }
+    // Every new press (and each stick or trigger's first big move), so a log shows what Steam delivers.
+    const uint16_t now_bits = (uint16_t)(p->state[0] | p->state[1] << 8), down = now_bits & ~seen[i].prev;
+    seen[i].prev = now_bits;
+    for (unsigned k = 0; k < NBUTTONS; k++) {
+        if (!(down & (BUTTONS[k].bit << (8 * BUTTONS[k].byte)))) continue;
+        atomic_fetch_add(&presses, 1);
+        if (seen[i].logged < PRESS_LOG_MAX) {
+            seen[i].logged++;
+            pg_log("steam input: %s: %s pressed%s", si_type_name(p->steam_type), BUTTONS[k].name,
+                   seen[i].logged == PRESS_LOG_MAX ? " (further presses are counted in the status lines)" : "");
+        }
+    }
+    float a[6]; memcpy(a, p->state + 4, sizeof a);
+    const float mag[4] = {fabsf(a[0]) > fabsf(a[1]) ? fabsf(a[0]) : fabsf(a[1]), fabsf(a[2]) > fabsf(a[3]) ? fabsf(a[2]) : fabsf(a[3]), a[4], a[5]};
+    for (int k = 0; k < 4; k++)
+        if (!seen[i].moved[k] && mag[k] > 0.5f) { seen[i].moved[k] = true; pg_log("steam input: %s: %s moved", si_type_name(p->steam_type), ANALOGS[k]); }
+    if (!seen[i].checked) { seen[i].checked = true; check_bindings(p->handle, p->steam_type); }
+    if (seen[i].input) return;
+    float f[4]; memcpy(f, p->state + 4, sizeof f);
+    bool any = p->state[0] || p->state[1];
+    for (int k = 0; k < 4; k++) any |= f[k] > 0.5f || f[k] < -0.5f;
+    if (any) { seen[i].input = true; pg_log("steam input: %s: first input received", si_type_name(p->steam_type)); return; }
+    if (!seen[i].hinted && now() - seen[i].since > 45) {
+        seen[i].hinted = true;
+        pg_log("steam input: %s: no button or stick input from Steam in 45 s. If you pressed buttons, Steam is probably "
+               "using another controller layout for this game. " LAYOUT_HINT, si_type_name(p->steam_type));
+    }
+}
+
 int si_poll(si_pad_t *out, int max) {
     if (!ready()) return -1;
     double t = now();
@@ -182,6 +281,7 @@ int si_poll(si_pad_t *out, int max) {
         if (rtv >= 30.0f / 255) p->state[1] |= 0x80;
         float f[6] = {clamp1(ls.x), clamp1(ls.y), clamp1(rs.x), clamp1(rs.y), ltv, rtv};
         memcpy(p->state + 4, f, sizeof f);
+        diagnose(p);
     }
     return n;
 }

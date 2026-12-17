@@ -32,9 +32,11 @@
 #import "stats.h"
 #import "pads.h"
 #import "resolver.h"
+#import "diag.h"
+#include "steam_input.h"
 
 #define GAME_BUNDLE_ID "com.GGG.PathOfExile2"
-#define VERSION "0.1.0"
+#define VERSION "0.1.1"
 
 // ---------- Log ----------
 // Rumble clips: read from the game's own data with its own Oodle decompressor, in the background. The game folder is
@@ -136,10 +138,14 @@ static void set_pointer_hidden(bool hidden) {
         CGDisplayShowCursor(kCGNullDirectDisplay);
     }
 }
+static const char *mode_name(uint8_t m) {
+    switch (m) { case 1: return "click to move"; case 2: return "controller"; case 4: return "WASD"; case 0xFF: return "not read yet"; default: return "?"; }
+}
+
 static void watch_mode(void) {  // main thread, every 0.1 s
     static uint8_t prev = 0xFF;
     const uint8_t mode = atomic_load(mode_byte);
-    if (mode != prev) { pg_log("input mode: %u -> %u", prev, mode); prev = mode; }
+    if (mode != prev) { pg_log("input mode: %u (%s) -> %u (%s)", prev, mode_name(prev), mode, mode_name(mode)); prev = mode; }
     set_pointer_hidden(mode == 2 && NSApp.isActive);
 }
 
@@ -180,10 +186,11 @@ static int bp_tick = -1, bp_trig = -1;  // breakpoint index of the rumble tick a
 // One line of evidence per area. Breakpoint order: support gate, parser gate, then rumble and trigger probe if armed.
 static void status(int seconds) {
     pg_log("status %ds: gates support %llu, parser %llu | manager update %llu, devices %llu, connected %llu, caps %llu, "
-           "state %llu, light %llu, announced +%llu -%llu, controllers 0x%x | input mode %u",
+           "state %llu (with a button held %llu), light %llu, announced +%llu -%llu, controllers 0x%x | input mode %u | "
+           "Steam presses %llu",
            seconds, hwbp_hits(0), hwbp_hits(1), S(ST_MGR_UPDATE), S(ST_MGR_DEVICES), S(ST_MGR_CONNECTED), S(ST_MGR_CAPS),
-           S(ST_MGR_STATE), S(ST_MGR_LIGHT), S(ST_ANNOUNCE_ON), S(ST_ANNOUNCE_OFF), pads_live_mask(),
-           mode_byte ? (unsigned)atomic_load(mode_byte) : 0u);
+           S(ST_MGR_STATE), S(ST_MGR_STATE_INPUT), S(ST_MGR_LIGHT), S(ST_ANNOUNCE_ON), S(ST_ANNOUNCE_OFF), pads_live_mask(),
+           mode_byte ? (unsigned)atomic_load(mode_byte) : 0u, (unsigned long long)si_presses());
     pg_log("status %ds: player tick %llu, haptics objects %u, play %llu, update %llu, stop %llu, stop-all %llu, devices freed %llu, "
            "rumble sent %llu | trigger probe %llu | input-method list: WASD seen %llu, Controller added %llu",
            seconds, bp_tick >= 0 ? hwbp_hits(bp_tick) : 0ULL, haptics_installs(), S(ST_HAPTIC_PLAY), S(ST_HAPTIC_UPDATE),
@@ -205,6 +212,7 @@ static void __attribute__((constructor)) boot(void) {
     drop_self_from_env();  // keep this library out of processes the game starts
     log_open();
     pg_log("poe2-mac-controller %s loaded", VERSION);
+    diag_start();
     const char *off = getenv("POE2_CONTROLLER_DISABLE");
     if (off && *off && strcmp(off, "0")) { pg_log("disabled by POE2_CONTROLLER_DISABLE"); return; }
 

@@ -32,6 +32,10 @@ static game_alloc_t game_alloc;
 static _Atomic unsigned told;
 static pthread_mutex_t frame_lock = PTHREAD_MUTEX_INITIALIZER;
 
+// First-time events per controller id, for the log: what the game does with a controller it was told about.
+static bool said_listed, said_connected[PAD_MAX + 1], said_input[PAD_MAX + 1], said_light[PAD_MAX + 1];
+#define ONCE(flag, ...) do { if (!(flag)) { (flag) = true; pg_log(__VA_ARGS__); } } while (0)
+
 static bool known_to_game(const uint32_t *id) {
     if (!id || *id < 1 || *id > PAD_MAX) return false;
     return (atomic_load(&told) & pads_live_mask() & (1u << (*id - 1))) != 0;
@@ -83,6 +87,7 @@ static id_vector_t list_ids(void *mgr) {
     const unsigned mask = atomic_load(&told) & pads_live_mask();
     const int count = __builtin_popcount(mask);
     if (count == 0) return out;
+    ONCE(said_listed, "game: asked for the controller list: %d controller%s", count, count == 1 ? "" : "s");
     uint32_t *ids = game_alloc(108, sizeof(uint32_t) * (uint64_t)count, 16, 0, 1);
     if (!ids) return out;
     int k = 0;
@@ -96,7 +101,9 @@ static id_vector_t list_ids(void *mgr) {
 static bool has_id(void *mgr, const uint32_t *id) {
     (void)mgr;
     STAT(ST_MGR_CONNECTED);
-    return known_to_game(id);
+    const bool yes = known_to_game(id);
+    if (yes) { STAT(ST_MGR_CONNECTED_YES); ONCE(said_connected[*id], "game: asked whether controller %u is connected: yes", *id); }
+    return yes;
 }
 
 // [11] which button icons to show.
@@ -115,6 +122,10 @@ static sample_t sample(void *mgr, const uint32_t *id) {
     STAT(ST_MGR_STATE);
     sample_t r = {0};
     r.ok = known_to_game(id) && pads_state(*id, r.bytes);
+    if (r.ok && (r.bytes[0] || r.bytes[1])) {
+        STAT(ST_MGR_STATE_INPUT);
+        ONCE(said_input[*id], "game: read a button press from controller %u (buttons 0x%02x%02x)", *id, r.bytes[1], r.bytes[0]);
+    }
     return r;
 }
 
@@ -122,6 +133,7 @@ static sample_t sample(void *mgr, const uint32_t *id) {
 static bool light(void *mgr, const uint32_t *id, uint32_t color) {
     (void)mgr;
     STAT(ST_MGR_LIGHT);
+    if (id && *id <= PAD_MAX) ONCE(said_light[*id], "game: set controller %u's player light (0x%08x): the controller has a player", *id, color);
     if (!(color >> 24 & 1) || !known_to_game(id) || !pads_has_light(*id)) return false;
     const float k = 1.0f / 255.0f;
     pads_set_light(*id, (float)(color & 0xFF) * k, (float)(color >> 8 & 0xFF) * k, (float)(color >> 16 & 0xFF) * k);

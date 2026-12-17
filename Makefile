@@ -6,8 +6,8 @@ GEN      := build/gen
 ARCH     := -arch arm64 -mmacosx-version-min=13.0
 CFLAGS   := -O2 -g -Wall -Wextra -Werror $(ARCH) -I$(GEN) -Isrc
 MIGSRC   := $(GEN)/mach_excServer.c $(GEN)/mach_excUser.c
-LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src/backend.c src/gates.c src/haptics.c src/options.c src/triggers.c src/stats.c src/panel.c src/hwbp.c
-LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h
+LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src/backend.c src/gates.c src/haptics.c src/options.c src/triggers.c src/stats.c src/panel.c src/hwbp.c src/diag.m
+LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h src/diag.h src/steam_input.h
 FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreGraphics
 
 .PHONY: all app dmg test verify smoke sigs clean install
@@ -110,7 +110,7 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 	build/test/test_triggers
 
 # The app (the download): the library, launcher, layouts and checker inside; it installs them and sets Steam up.
-VERSION := 0.1.0
+VERSION := 0.1.1
 APP := build/PoE2 Mac Controller.app
 APP_SRC := app/main.m app/Installer.m app/SteamConfig.m
 build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h | build

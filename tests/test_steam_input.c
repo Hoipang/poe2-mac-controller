@@ -10,7 +10,12 @@
 static int fails;
 #define CHECK(c, ...) do { if (c) { printf("  ok   "); } else { printf("  FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
 
-void pg_log(const char *fmt, ...) { (void)fmt; }
+#include <stdarg.h>
+static char logbuf[8192];
+void pg_log(const char *fmt, ...) {
+    char line[1024]; va_list ap; va_start(ap, fmt); vsnprintf(line, sizeof line, fmt, ap); va_end(ap);
+    strlcat(logbuf, line, sizeof logbuf); strlcat(logbuf, "\n", sizeof logbuf);
+}
 
 #pragma pack(push, 1)
 typedef struct { int mode; float x, y; bool active; } analog_t;
@@ -51,6 +56,9 @@ API analog_t SteamAPI_ISteamInput_GetAnalogActionData(void *s, uint64_t h, uint6
 }
 API int SteamAPI_ISteamInput_GetInputTypeForHandle(void *s, uint64_t h) { (void)s; return h == 0x1000 ? 10 /* Switch Pro */ : 13 /* PS5 */; }
 API void SteamAPI_ISteamInput_SetLEDColor(void *s, uint64_t h, uint8_t r, uint8_t g, uint8_t b, unsigned f) { (void)s; (void)h; (void)f; led[0] = r; led[1] = g; led[2] = b; }
+// Steam's layout binds every action on the first controller and none on the second (another layout chosen in Steam).
+API int SteamAPI_ISteamInput_GetDigitalActionOrigins(void *s, uint64_t h, uint64_t set, uint64_t a, int *o) { (void)s; (void)set; (void)a; o[0] = 1; return h == 0x1000; }
+API int SteamAPI_ISteamInput_GetAnalogActionOrigins(void *s, uint64_t h, uint64_t set, uint64_t a, int *o) { (void)s; (void)set; (void)a; o[0] = 1; return h == 0x1000; }
 API void SteamAPI_ISteamInput_TriggerVibration(void *s, uint64_t h, unsigned short l, unsigned short r) { (void)s; (void)h; rum[0] = l; rum[1] = r; }
 
 static float fl(const uint8_t *s, int off) { float f; memcpy(&f, s + off, 4); return f; }
@@ -88,6 +96,9 @@ int main(void) {
     n = si_poll(p, SI_MAX);
     CHECK(n == 2 && p[1].steam_type == 13 && si_type_playstation(13) && si_type_has_light(13), "second controller: DualSense, PlayStation icons, light bar");
     CHECK(!si_type_playstation(10) && !si_type_has_light(10), "Switch Pro: Xbox icons, no light bar");
+    CHECK(strstr(logbuf, "Switch Pro Controller: Steam's layout binds all 20 actions") != NULL, "layout check: all actions bound on the Switch Pro");
+    CHECK(strstr(logbuf, "binds only 0 of 20 actions") && strstr(logbuf, "PoE2 Mac gamepad"), "layout check: another layout in Steam is reported, with the fix");
+    CHECK(strstr(logbuf, "Switch Pro Controller: first input received") != NULL, "first input logged once input arrives");
     si_set_light(0x1001, 10, 20, 30);
     si_rumble(0x1001, 1000, 2000);
     CHECK(led[0] == 10 && led[2] == 30 && rum[1] == 2000, "light bar and rumble forwarded to Steam");

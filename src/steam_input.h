@@ -25,3 +25,4 @@ bool si_type_playstation(int steam_type);
 bool si_type_has_light(int steam_type);
 void si_set_light(uint64_t handle, uint8_t r, uint8_t g, uint8_t b);
 void si_rumble(uint64_t handle, uint16_t left, uint16_t right);
+uint64_t si_presses(void);  // button presses Steam has delivered, all controllers (diagnostics)
