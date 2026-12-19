@@ -10,7 +10,7 @@ static NSString *const kGameAppId = @"2694490";
 static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 
 @implementation PCStatus
-- (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && self.steamInputOn; }
+- (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && self.steamInputOn && !self.layoutOverrides.count; }
 @end
 
 @implementation PCInstaller
@@ -101,6 +101,7 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
     s.launcherSet = st.launcherSet;
     s.otherInstall = st.otherInstall;
     s.steamInputOn = st.steamInputOn;
+    s.layoutOverrides = SCLayoutOverrides(cfg);
     s.steamRunning = SCSteamRunning();
     s.gameRunning = [NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count > 0;
     s.lastSession = self.lastSession;
@@ -168,6 +169,17 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 
 + (void)dropLegacy {  // the old folder goes once Steam points to the new launcher
     if (SCRead(SCConfigPath(), self.launcher).launcherSet) [NSFileManager.defaultManager removeItemAtPath:self.legacyDir error:NULL];
+}
+
++ (BOOL)useOurLayout:(NSString **)message {
+    NSString *why = nil;
+    if (!SCClearLayoutOverrides(SCConfigPath(), &why)) {
+        if (message) *message = [why isEqual:@"Steam is open"] ? @"Steam must be closed to change its controller layouts."
+                                                               : [NSString stringWithFormat:@"Couldn't change Steam's controller layouts: %@", why];
+        return NO;
+    }
+    if (message) *message = @"Steam will use this tool's controller layout for Path of Exile 2. Open Steam and start the game.";
+    return YES;
 }
 
 + (BOOL)uninstall:(NSString **)message {

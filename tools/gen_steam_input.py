@@ -7,7 +7,7 @@ controller Steam's default makes the button printed A "A", so prompts match the 
 player can change any of it in Steam (Path of Exile 2 > Properties > Controller), including Steam's Nintendo button
 layout setting. Formats: Steamworks "Action Manifest" and "In-Game Actions" docs; the layout format follows Steam's own
 basicui_gamepad.vdf (controller_mappings version 3: groups with inputs/activators, "gameactions" for analog groups,
-presets named after the action set)."""
+presets named after the action set). On PlayStation controllers the touchpad press is Back, as in the game."""
 import os
 import sys
 
@@ -22,6 +22,10 @@ TRIGGERS = [("left_trigger", "Left trigger"), ("right_trigger", "Right trigger")
 TYPES = ["controller_xbox360", "controller_xboxone", "controller_xboxelite", "controller_ps3", "controller_ps4",
          "controller_ps5", "controller_ps5_edge", "controller_switch_pro", "controller_switch2_pro",
          "controller_switch_joycon_pair", "controller_generic", "controller_neptune", "controller_steamcontroller_gordon"]
+# PlayStation controllers with a touchpad. The game's Back button is the touchpad press on these (its button table
+# names Back "Touch Pad Button" for PlayStation), so a press anywhere on the touchpad is Back. Steam reports the
+# touchpad as two halves, left_trackpad and right_trackpad, as in its own PlayStation gamepad templates.
+TOUCHPAD = {"controller_ps4", "controller_ps5", "controller_ps5_edge"}
 TITLE = "PoE2 Mac gamepad"
 DESCRIPTION = "Standard gamepad layout for the poe2-mac-controller library."
 
@@ -119,7 +123,7 @@ def layout(ctype):
     w = W()
     w.open("controller_mappings")
     w.kv("version", "3")
-    w.kv("revision", "1")
+    w.kv("revision", "2")  # raise when a default layout changes, so Steam replaces its cached copy
     w.kv("title", "#Title")
     w.kv("description", "#Description")
     w.kv("controller_type", ctype)
@@ -134,12 +138,16 @@ def layout(ctype):
     group(w, 5, "trigger", [("click", "rt_click")], "right_trigger")
     group(w, 6, "switches", [("button_escape", "start"), ("button_menu", "back"), ("left_bumper", "lb"),
                              ("right_bumper", "rb")])
+    sources = ["button_diamond", "dpad", "joystick", "right_joystick", "left_trigger", "right_trigger", "switch"]
+    if ctype in TOUCHPAD:
+        group(w, 7, "single_button", [("click", "back")])
+        group(w, 8, "single_button", [("click", "back")])
+        sources += ["left_trackpad", "right_trackpad"]
     w.open("preset")
     w.kv("id", "0")
     w.kv("name", SET)
     w.open("group_source_bindings")
-    for gid, source in enumerate(["button_diamond", "dpad", "joystick", "right_joystick", "left_trigger",
-                                  "right_trigger", "switch"]):
+    for gid, source in enumerate(sources):
         w.kv(str(gid), source + " active")
     w.close()
     w.close()

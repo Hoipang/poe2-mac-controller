@@ -1,7 +1,7 @@
 "controller_mappings"
 {
 	"version"		"3"
-	"revision"		"1"
+	"revision"		"2"
 	"title"		"#Title"
 	"description"		"#Description"
 	"controller_type"		"controller_ps4"
@@ -359,6 +359,48 @@
 			}
 		}
 	}
+	"group"
+	{
+		"id"		"7"
+		"mode"		"single_button"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad back, Back / View"
+						}
+					}
+				}
+			}
+		}
+	}
+	"group"
+	{
+		"id"		"8"
+		"mode"		"single_button"
+		"inputs"
+		{
+			"click"
+			{
+				"activators"
+				{
+					"Full_Press"
+					{
+						"bindings"
+						{
+							"binding"		"game_action Gamepad back, Back / View"
+						}
+					}
+				}
+			}
+		}
+	}
 	"preset"
 	{
 		"id"		"0"
@@ -372,6 +414,8 @@
 			"4"		"left_trigger active"
 			"5"		"right_trigger active"
 			"6"		"switch active"
+			"7"		"left_trackpad active"
+			"8"		"right_trackpad active"
 		}
 	}
 }

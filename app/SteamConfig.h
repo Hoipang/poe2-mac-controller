@@ -14,8 +14,15 @@ typedef struct {
     BOOL steamInputOn;      // Steam Input on for the game
 } SCState;
 
-// The localconfig.vdf of the most recent Steam account (or of the only one); nil if none.
+// The localconfig.vdf of the Steam account in use (see SteamConfig.m for how it is chosen); nil if none.
 NSString *SCConfigPath(void);
+NSString *SCAccount(NSString *configPath);  // its account folder name (a number)
+
+// Controller layouts chosen in Steam for Path of Exile 2 that replace this tool's default layout, one line per controller
+// type (for example "Xbox controller: a community layout"); empty if none.
+NSArray<NSString *> *SCLayoutOverrides(NSString *configPath);
+// Removes those choices (Steam closed), so Steam uses this tool's layout again. Backs each file up first.
+BOOL SCClearLayoutOverrides(NSString *configPath, NSString **why);
 BOOL SCSteamRunning(void);
 
 SCState SCRead(NSString *configPath, NSString *launcher);

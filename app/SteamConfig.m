@@ -160,27 +160,164 @@ NSString *SCWithLauncher(NSString *previous, NSString *launcher) {
 
 // ---------- Files ----------
 
+static NSMutableArray *load(NSString *path, NSString **text);
+
 static NSString *SteamDir(void) {
     NSString *test = NSProcessInfo.processInfo.environment[@"POE2_CONTROLLER_STEAM_DIR"];  // tests
     return test.length ? test : [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Steam"];
 }
 
+// Steam account folders in userdata are numbered (32-bit account ids). Others, such as "anonymous", are not accounts.
+static BOOL isAccount(NSString *name) {
+    return name.length && ![name isEqual:@"0"] &&
+           [name rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location == NSNotFound;
+}
+
+static NSDate *modified(NSString *path) {
+    return [NSFileManager.defaultManager attributesOfItemAtPath:path error:NULL].fileModificationDate ?: NSDate.distantPast;
+}
+
+// The account to use, of several: the one Steam marks MostRecent in config/loginusers.vdf; else the only one listed
+// there; else the one listed with the newest sign-in time (AutoLogin first on a tie); else the account whose settings
+// Steam wrote last.
 NSString *SCConfigPath(void) {
     NSString *userdata = [SteamDir() stringByAppendingPathComponent:@"userdata"];
-    NSMutableArray *files = [NSMutableArray array];
-    for (NSString *account in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:userdata error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
+    NSMutableDictionary<NSString *, NSString *> *files = [NSMutableDictionary dictionary];  // account -> localconfig.vdf
+    for (NSString *account in [NSFileManager.defaultManager contentsOfDirectoryAtPath:userdata error:NULL]) {
+        if (!isAccount(account)) continue;
         NSString *f = [userdata stringByAppendingPathComponent:[account stringByAppendingPathComponent:@"config/localconfig.vdf"]];
-        if ([NSFileManager.defaultManager fileExistsAtPath:f]) [files addObject:f];
+        if ([NSFileManager.defaultManager fileExistsAtPath:f]) files[account] = f;
     }
-    if (files.count <= 1) return files.firstObject;
+    if (files.count <= 1) return files.allValues.firstObject;
     NSString *users = [NSString stringWithContentsOfFile:[SteamDir() stringByAppendingPathComponent:@"config/loginusers.vdf"] encoding:NSUTF8StringEncoding error:NULL];
     NSArray *list = users ? get(SCParse(users) ?: @[], @[@"users"]) : nil;
+    NSString *recent = nil, *newest = nil;
+    long long newestTime = -1;
+    BOOL newestAuto = NO;
+    NSUInteger listed = 0;
+    NSString *onlyListed = nil;
     for (NSArray *pair in [list isKindOfClass:[NSArray class]] ? list : @[]) {
-        if (![pair[1] isKindOfClass:[NSArray class]] || ![get(pair[1], @[@"MostRecent"]) isEqual:@"1"]) continue;
-        NSString *account = [NSString stringWithFormat:@"/%llu/", (unsigned long long)([pair[0] longLongValue] - 76561197960265728LL)];
-        for (NSString *f in files) if ([f containsString:account]) return f;
+        if (![pair[1] isKindOfClass:[NSArray class]]) continue;
+        NSString *account = [NSString stringWithFormat:@"%llu", (unsigned long long)([pair[0] longLongValue] - 76561197960265728LL)];
+        if (!files[account]) continue;
+        listed++;
+        onlyListed = account;
+        if ([get(pair[1], @[@"MostRecent"]) isEqual:@"1"]) recent = recent ?: account;
+        id ts = get(pair[1], @[@"timestamp"]);
+        long long t = [ts isKindOfClass:[NSString class]] ? [ts longLongValue] : 0;
+        BOOL autoLogin = [get(pair[1], @[@"AutoLogin"]) isEqual:@"1"];
+        if (t > newestTime || (t == newestTime && autoLogin && !newestAuto)) { newest = account; newestTime = t; newestAuto = autoLogin; }
     }
-    return files.lastObject;
+    if (recent) return files[recent];
+    if (listed == 1) return files[onlyListed];
+    if (newest && newestTime > 0) return files[newest];
+    NSString *best = nil;
+    for (NSString *account in files)
+        if (!best || [modified(files[account]) compare:modified(files[best])] == NSOrderedDescending) best = account;
+    return files[best];
+}
+
+NSString *SCAccount(NSString *configPath) {
+    return configPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.lastPathComponent;
+}
+
+// ---------- Controller layouts chosen in Steam ----------
+// Steam Controller Configs/<account>/config/configset_<controller>.vdf holds one entry per game with a layout chosen in
+// Steam: "controller_config" { "<app id>" { "workshop" "<id>" | "template" "<file>" | "autosave" "1" ... } }. Such an
+// entry replaces the default layout this tool gives Steam, so the controller connects but its buttons do nothing.
+// "autosave" is the player's own edit of a layout, saved in config/<app id>/: harmless when it is an edit of ours (it
+// still uses our "Gamepad" controls).
+
+static NSString *ControllerConfigs(NSString *configPath) {
+    return [SteamDir() stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"steamapps/common/Steam Controller Configs/%@/config", SCAccount(configPath)]];
+}
+
+static NSString *controllerName(NSString *file) {  // configset_<controller>.vdf
+    NSString *c = [[file substringFromIndex:10] stringByDeletingPathExtension].lowercaseString;
+    if ([c hasPrefix:@"controller_xbox"] || [c hasPrefix:@"45e-"]) return @"Xbox";
+    if ([c hasPrefix:@"controller_ps"] || [c hasPrefix:@"54c-"]) return @"PlayStation";
+    if ([c hasPrefix:@"controller_switch"] || [c hasPrefix:@"nsp"] || [c hasPrefix:@"57e-"]) return @"Nintendo";
+    if ([c hasPrefix:@"controller_steam"] || [c hasPrefix:@"controller_neptune"] || [c hasPrefix:@"28de-"]) return @"Steam";
+    return @"other";
+}
+
+static BOOL touchOnly(NSString *file) {  // Steam Link's on-screen touch controls: not a controller
+    NSString *c = file.lowercaseString;
+    return [c containsString:@"mobile_touch"] || [c hasPrefix:@"configset_mt-"];
+}
+
+// YES if every layout the player saved for the game uses this tool's controls.
+static BOOL ownEditsAreOurs(NSString *dir) {
+    NSString *saved = [dir stringByAppendingPathComponent:kApp];
+    NSArray *names = [NSFileManager.defaultManager contentsOfDirectoryAtPath:saved error:NULL];
+    BOOL any = NO;
+    for (NSString *n in names) {
+        if (![n.pathExtension isEqual:@"vdf"]) continue;
+        NSString *t = [NSString stringWithContentsOfFile:[saved stringByAppendingPathComponent:n] encoding:NSUTF8StringEncoding error:NULL];
+        if (!t) continue;
+        any = YES;
+        if (![t containsString:@"game_action Gamepad "]) return NO;
+    }
+    return any;
+}
+
+static NSArray *entryFor(NSArray *tree) {
+    id cc = get(tree, @[@"controller_config"]);
+    if (![cc isKindOfClass:[NSArray class]]) return nil;
+    for (NSArray *pair in cc)
+        if ([pair[0] isEqual:kApp] && [pair[1] isKindOfClass:[NSArray class]]) return pair[1];
+    return nil;
+}
+
+NSArray<NSString *> *SCLayoutOverrides(NSString *configPath) {
+    NSMutableArray *out = [NSMutableArray array];
+    if (!configPath) return out;
+    NSString *dir = ControllerConfigs(configPath);
+    for (NSString *f in [[NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL] sortedArrayUsingSelector:@selector(compare:)]) {
+        if (![f hasPrefix:@"configset_"] || ![f hasSuffix:@".vdf"] || touchOnly(f)) continue;
+        NSString *t = [NSString stringWithContentsOfFile:[dir stringByAppendingPathComponent:f] encoding:NSUTF8StringEncoding error:NULL];
+        NSArray *entry = t ? entryFor(SCParse(t) ?: @[]) : nil;
+        if (!entry) continue;
+        NSString *kind;
+        if (get(entry, @[@"workshop"])) kind = @"a community layout";
+        else if (get(entry, @[@"template"])) kind = @"one of Steam's templates";
+        else if (get(entry, @[@"autosave"])) { if (ownEditsAreOurs(dir)) continue; kind = @"a layout saved in Steam"; }
+        else kind = @"a layout chosen in Steam";
+        NSString *line = [NSString stringWithFormat:@"%@ controller: %@", controllerName(f), kind];
+        if (![out containsObject:line]) [out addObject:line];
+    }
+    return out;
+}
+
+BOOL SCClearLayoutOverrides(NSString *configPath, NSString **why) {
+    if (SCSteamRunning()) { if (why) *why = @"Steam is open"; return NO; }
+    NSString *dir = ControllerConfigs(configPath);
+    for (NSString *f in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir error:NULL]) {
+        if (![f hasPrefix:@"configset_"] || ![f hasSuffix:@".vdf"] || touchOnly(f)) continue;
+        NSString *path = [dir stringByAppendingPathComponent:f];
+        NSMutableArray *tree = load(path, NULL);
+        if (!tree || !entryFor(tree)) continue;
+        NSArray *before = SCParse(SCWrite(tree));
+        NSMutableArray *cc = get(tree, @[@"controller_config"]);
+        NSIndexSet *mine = [cc indexesOfObjectsPassingTest:^BOOL(NSArray *pair, NSUInteger i, BOOL *stop) { (void)i; (void)stop; return [pair[0] isEqual:kApp]; }];
+        [cc removeObjectsAtIndexes:mine];
+        // Only this game's entry may go.
+        NSMutableArray *check = SCParse(SCWrite(before));
+        [(NSMutableArray *)get(check, @[@"controller_config"]) removeObjectsAtIndexes:mine];
+        NSString *text = SCWrite(tree);
+        if (![SCParse(text) isEqual:check]) { if (why) *why = @"the edit would change other settings; nothing written"; return NO; }
+        NSString *bak = [path stringByAppendingString:@".poe2-mac-controller.bak"], *tmp = [path stringByAppendingString:@".poe2-mac-controller.new"];
+        [NSFileManager.defaultManager removeItemAtPath:bak error:NULL];
+        NSError *e = nil;
+        if (![NSFileManager.defaultManager copyItemAtPath:path toPath:bak error:&e] ||
+            ![text writeToFile:tmp atomically:NO encoding:NSUTF8StringEncoding error:&e] ||
+            rename(tmp.fileSystemRepresentation, path.fileSystemRepresentation) != 0) {
+            if (why) *why = e.localizedDescription ?: @"can't write Steam's controller settings";
+            return NO;
+        }
+    }
+    return YES;
 }
 
 BOOL SCSteamRunning(void) {

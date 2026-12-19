@@ -36,7 +36,7 @@
 #include "steam_input.h"
 
 #define GAME_BUNDLE_ID "com.GGG.PathOfExile2"
-#define VERSION "0.1.1"
+#define VERSION "0.1.2"
 
 // ---------- Log ----------
 // Rumble clips: read from the game's own data with its own Oodle decompressor, in the background. The game folder is

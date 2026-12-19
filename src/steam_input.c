@@ -185,7 +185,7 @@ static void check_bindings(uint64_t h, int type) {
     const char *model = si_type_name(type);
     int major = -1, minor = -1;
     if (api.binding_revision && api.binding_revision(si, h, &major, &minor))
-        pg_log("steam input: %s: Steam's layout revision %d.%d (this tool's layout is 1.x)", model, major, minor);
+        pg_log("steam input: %s: Steam's layout revision %d.%d (this tool's layouts are revision 2)", model, major, minor);
     else if (api.binding_revision) pg_log("steam input: %s: Steam has no layout loaded for this controller yet", model);
     if (api.current_set) {
         uint64_t cur = api.current_set(si, h);

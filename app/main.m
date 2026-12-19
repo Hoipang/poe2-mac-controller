@@ -15,12 +15,16 @@ static void printStatus(PCStatus *s) {
     print_line([NSString stringWithFormat:@"%@ installed%@", mark(s.installed && s.upToDate), !s.installed ? @": no" : s.upToDate ? @"" : @": older version (install again)"]);
     print_line([NSString stringWithFormat:@"%@ Steam launch option%@", mark(s.launcherSet), s.launcherSet ? @"" : s.otherInstall ? @": points to another install" : @": not set"]);
     print_line([NSString stringWithFormat:@"%@ Steam Input for the game", mark(s.steamInputOn)]);
+    print_line([NSString stringWithFormat:@"%@ Steam controller layout%@", mark(!s.layoutOverrides.count),
+                s.layoutOverrides.count ? [@": Steam has its own layout saved for the game, which replaces this tool's ("
+                                           stringByAppendingFormat:@"%@). Fix: --use-our-layout with Steam closed", [s.layoutOverrides componentsJoinedByString:@"; "]] : @""]);
     if (s.lastSession.length) print_line([@"\nlast session:\n" stringByAppendingString:s.lastSession]);
 }
 
 static int commandLine(NSString *cmd) {
     NSString *msg = nil;
     if ([cmd isEqual:@"--status"]) { printStatus([PCInstaller status]); return 0; }
+    if ([cmd isEqual:@"--use-our-layout"]) { BOOL ok = [PCInstaller useOurLayout:&msg]; print_line(msg); return ok ? 0 : 1; }
     if ([cmd isEqual:@"--uninstall"]) { BOOL ok = [PCInstaller uninstall:&msg]; print_line(msg); return ok ? 0 : 1; }
     if ([cmd isEqual:@"--install"]) {
         PCInstallResult r = [PCInstaller install:&msg];
@@ -29,7 +33,7 @@ static int commandLine(NSString *cmd) {
         if (r != PCFailed) { print_line(@""); printStatus([PCInstaller status]); }
         return r == PCInstalled ? 0 : r == PCNeedsSteamClosed ? 2 : 1;
     }
-    print_line(@"usage: PoE2 Mac Controller [--install | --status | --uninstall]");
+    print_line(@"usage: PoE2 Mac Controller [--install | --status | --use-our-layout | --uninstall]");
     return 64;
 }
 
@@ -39,7 +43,7 @@ static int commandLine(NSString *cmd) {
 @property NSWindow *window;
 @property NSStackView *rows;
 @property NSTextField *message;
-@property NSButton *installButton, *uninstallButton;
+@property NSButton *installButton, *uninstallButton, *layoutButton;
 @end
 
 // The palette of the icon: its tile's charcoal and the controller's gold.
@@ -74,12 +78,21 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     [self.rows addArrangedSubview:[self row:s.installed && s.upToDate text:!s.installed ? @"Not installed" : s.upToDate ? @"Installed" : @"An older version is installed"]];
     [self.rows addArrangedSubview:[self row:s.launcherSet && s.steamInputOn
                                        text:s.launcherSet && s.steamInputOn ? @"Steam is set up (launch option, Steam Input)" : @"Steam isn't set up yet"]];
+    if (s.layoutOverrides.count) {
+        [self.rows addArrangedSubview:[self row:NO text:[NSString stringWithFormat:
+            @"Steam has its own layout saved for Path of Exile 2, which replaces this tool's layout (%@). "
+            @"Controllers connect, but their buttons do nothing in game.", [s.layoutOverrides componentsJoinedByString:@"; "]]]];
+        if (!self.layoutButton) self.layoutButton = [NSButton buttonWithTitle:@"Use This Tool's Layout" target:self action:@selector(useOurLayout:)];
+        [self.rows addArrangedSubview:self.layoutButton];
+    }
     self.installButton.title = s.installed && !s.upToDate ? @"Update" : s.ready ? @"Reinstall" : @"Install";
     self.installButton.enabled = s.gameFound;
     self.uninstallButton.enabled = s.installed || s.launcherSet || s.otherInstall;
     if (!self.message.stringValue.length || s.ready)
         self.message.stringValue = s.ready ? @"Ready. Start Path of Exile 2 from Steam and press a button on the controller."
-                                           : @"Click Install to set it up.";
+                                 : s.layoutOverrides.count && s.launcherSet && s.steamInputOn
+                                     ? @"Click Use This Tool's Layout. To change the layout later, open Steam's Controller Configurator only while the game is running."
+                                     : @"Click Install to set it up.";
 }
 
 - (void)install:(id)sender {
@@ -116,6 +129,27 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
         if ([a runModal] == NSAlertFirstButtonReturn) {
             if ([PCInstaller quitSteamWaiting:30]) [PCInstaller uninstall:&msg];
             else msg = @"Steam didn't quit. Quit it yourself, then click Uninstall again.";
+        } else {
+            msg = @"";
+        }
+    }
+    self.message.stringValue = msg ?: @"";
+    [self refresh];
+}
+
+- (void)useOurLayout:(id)sender {
+    (void)sender;
+    NSString *msg = nil;
+    if (![PCInstaller useOurLayout:&msg] && [msg containsString:@"Steam must be closed"]) {
+        NSAlert *a = [NSAlert new];
+        a.messageText = @"Quit Steam to switch the layout?";
+        a.informativeText = @"Steam keeps its controller settings while it's open. To make it use this tool's layout for Path of Exile 2, "
+                            @"Steam needs to quit once. Your layouts for other games aren't changed.";
+        [a addButtonWithTitle:@"Quit Steam and Switch"];
+        [a addButtonWithTitle:@"Cancel"];
+        if ([a runModal] == NSAlertFirstButtonReturn) {
+            if ([PCInstaller quitSteamWaiting:30]) [PCInstaller useOurLayout:&msg];
+            else msg = @"Steam didn't quit. Quit it yourself (Steam > Quit Steam), then click the button again.";
         } else {
             msg = @"";
         }

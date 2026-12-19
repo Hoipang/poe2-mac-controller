@@ -14,6 +14,7 @@ typedef NS_ENUM(NSInteger, PCInstallResult) {
 @property(nonatomic) BOOL gameFound, gameSupported, installed, upToDate, steamFound, launcherSet, otherInstall, steamInputOn,
     steamRunning, gameRunning;
 @property(nonatomic, copy) NSString *gamePath, *gameCheck, *lastSession;
+@property(nonatomic, copy) NSArray<NSString *> *layoutOverrides;  // layouts chosen in Steam that replace ours
 @property(nonatomic, readonly) BOOL ready;  // everything set: start the game from Steam
 @end
 
@@ -25,5 +26,6 @@ typedef NS_ENUM(NSInteger, PCInstallResult) {
 + (PCInstallResult)install:(NSString **)message;
 + (BOOL)applySteamSettings:(NSString **)message;  // Steam closed
 + (BOOL)uninstall:(NSString **)message;
++ (BOOL)useOurLayout:(NSString **)message;  // Steam closed: removes layouts chosen in Steam for the game
 + (BOOL)quitSteamWaiting:(NSTimeInterval)seconds;  // asks Steam to quit, as Steam > Quit Steam does
 @end

@@ -84,7 +84,12 @@ To set it up by hand instead:
 - **Switching modes:** press a controller button and the game switches to controller mode. Touch the mouse or
   keyboard and it switches back. You can also pick **Controller** in *Options → Input → Input Method*.
 - **Buttons:** remap anything in *Steam → Path of Exile 2 → Properties → Controller*. On Nintendo controllers the
-  on-screen letters match the letters printed on your controller (Steam's default).
+  on-screen letters match the letters printed on your controller (Steam's default). On PlayStation controllers, pressing
+  the touchpad is the game's Touch Pad button (Back on Xbox), as the game's own button prompts name it.
+- **Open Steam's Controller Configurator only while the game is running.** Steam learns this tool's layout,
+  **PoE2 Mac gamepad**, when the game starts. With the game closed, the Configurator doesn't know it and offers other
+  layouts; picking one there replaces this tool's layout, and the controller then does nothing in game. If that
+  happens, the app shows it and offers **Use This Tool's Layout**.
 - **Rumble:** follows the game's own vibration settings, in *Options → Input*.
 
 ## Uninstall
@@ -98,7 +103,8 @@ Then delete the app.
 |---|---|
 | "This game version isn't supported yet" | The game was updated in a way that needs a new release. The game still runs normally, just without controller support. Watch this repository for an update. |
 | The controller does nothing | Check that Steam sees it (*Steam → Settings → Controller*), and that Steam Input is on for Path of Exile 2. Open the app: all four lines should be checked. |
-| The controller is detected but buttons do nothing in game | Steam is probably using another controller layout for Path of Exile 2 (for example one made earlier for keyboard and mouse mapping). In Steam, right-click Path of Exile 2 → *Properties → Controller* and click **Controller Configurator**: it shows the layout in use, which should be **PoE2 Mac gamepad**, this tool's default layout for the game. Then restart the game. The log says `Steam's layout binds only …` when this is the cause. |
+| The controller is detected but buttons do nothing in game | Steam is using another controller layout for Path of Exile 2 (for example one picked in the Controller Configurator while the game was closed, or one made earlier for keyboard and mouse mapping). Open the app: if it says **Steam has its own layout saved for Path of Exile 2**, click **Use This Tool's Layout**. Otherwise, start the game, then in Steam right-click Path of Exile 2 → *Properties → Controller* → **Controller Configurator**, and check that the layout in use is **PoE2 Mac gamepad**. |
+| Install worked but the game ignores the controller, and there's no log | Update the app: version 0.1.1 and older could write Steam's settings to the wrong place when Steam keeps more than one account folder (such as `anonymous`). |
 | The app says Steam isn't set up | Quit Steam completely (*Steam → Quit Steam*), then click Install again. |
 | No rumble | Check the game's vibration settings in *Options → Input*, and that your controller's rumble works in Steam's controller test. |
 | Anything else | Click **Show Log** in the app and attach the log to an [issue](https://github.com/Hoipang/poe2-mac-controller/issues). It contains no account details, but your Mac username appears in file paths. |
