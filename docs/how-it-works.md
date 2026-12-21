@@ -28,7 +28,7 @@ as a virtual Xbox controller, which macOS doesn't allow. This library reads Stea
 | 1 | A controller backend on Steam Input | Swaps the placeholder vtable entries (data) for working functions, and announces connects and disconnects to the manager's listeners the way a platform backend does |
 | 2 | `"gamepad"` reads as controller (2) | Hardware breakpoint right after the discarded comparison: sets the result to 2 and takes the function's normal return path |
 | 3 | Controller mode is accepted | Hardware breakpoint at the function's entry: returns `mode ∈ {1, 2, 4}` |
-| 4 | Rumble | A hardware breakpoint at the per-frame player update creates the missing haptics object once (then switches itself off), with one device per player. The devices pass every call to `src/xdev.c`, a reconstruction of the Windows Xbox haptics device, and Steam drives the motors |
+| 4 | Rumble | A hardware breakpoint at the per-frame player update creates the missing haptics object when there is none (and does nothing otherwise), with one device per player. The devices pass every call to `src/xdev.c`, a reconstruction of the Windows Xbox haptics device, and Steam drives the motors |
 | 5 | area panel fix | A hardware breakpoint on the constructor's own store of "nothing selected" also writes 0 to the selection pointer next to it, as the game's reset does. Once per area change |
 | — | "Controller" input method | Slot 174 (add item) in the 5 dropdown vtables: after the WASD item, mode 2 with the game's own label |
 | — | Light bar | Manager slot 13 sets the controller's light to the player color the game picks |
@@ -52,8 +52,10 @@ repository. That takes about 70 ms on a background thread and briefly about 100 
 Under the game's hardened runtime, code pages can't be written. Trying it gets `EACCES`, and forcing it kills the
 process. So code can't be patched in place. The CPU's breakpoint registers stop a thread at chosen addresses without
 touching code. A Mach exception handler edits the thread's registers, and the thread continues. Each hit costs about
-13 µs; the input-mode check fires about once a frame (about 0.1% of a frame), the rumble one once, the panel one once
-per area change. `src/hwbp.c` installs them on every thread and passes any other breakpoint exception on unchanged.
+13 µs; the input-mode check and the rumble one fire about once a frame each (about 0.1% of a frame each), the panel one
+once per area change. `src/hwbp.c` arms them once at load, on every thread then running and (through `task_set_state`)
+on every thread started later, and passes any other breakpoint exception on unchanged. It never walks the threads again
+while the game runs: stopping each of the game's 1,500+ loading threads with `thread_set_state` deadlocked the client.
 
 ### Finding the code
 
