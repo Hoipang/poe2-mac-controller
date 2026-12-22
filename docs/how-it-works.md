@@ -139,8 +139,6 @@ line. They are stored in `~/Library/Application Support/poe2-mac-controller/sett
 Steam's launch option, which is just `"…/launch.sh" %command%`. Updating from 0.1.2 moves any `POE2_CONTROLLER_*=…`
 left on the launch option into `settings.json`.
 
-`POE2_CONTROLLER_TRIGGER_PROBE=1` (log the game's adaptive-trigger requests) stays an environment variable.
-
 Why a launcher: on macOS, Steam doesn't take `NAME=value` in front of the command (it tries to run `NAME=value` as the
 program: "OS Error 260"), and `%command%` is the game's `.app` bundle. `scripts/launch.sh` starts the bundle the normal
 macOS way (`open`, as Steam does, so the game's full-screen setting applies), adds the library, passes Steam's

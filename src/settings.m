@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <limits.h>
+#include <unistd.h>
 #include "settings.h"
 
 static bool bool_key(NSDictionary *d, NSString *key) {  // on unless the value is a JSON boolean false
@@ -32,4 +33,12 @@ const char *pc_settings_path(void) {
     if (!home || !*home) return NULL;
     snprintf(path, sizeof path, "%s/Library/Application Support/poe2-mac-controller/settings.json", home);
     return path;
+}
+
+bool pc_trigger_probe_wanted(void) {
+    const char *home = getenv("HOME");
+    if (!home || !*home) return false;
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/Library/Application Support/poe2-mac-controller/trigger-probe", home);
+    return access(path, F_OK) == 0;
 }

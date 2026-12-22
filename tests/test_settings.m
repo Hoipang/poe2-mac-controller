@@ -42,6 +42,19 @@ static void settings_bad_json_defaults(void) {
     CHECK(all_true(read_text(@"{\"rumble\":null,\"panel_fix\":[false],\"menu_icon\":{}}")));
     printf("  ok   settings_bad_json_defaults\n");
 }
+static void settings_trigger_probe_file(void) {
+    NSString *home = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSString *dir = [home stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-controller"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    setenv("HOME", home.fileSystemRepresentation, 1);
+    CHECK(!pc_trigger_probe_wanted());
+    [@"" writeToFile:[dir stringByAppendingPathComponent:@"trigger-probe"] atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    CHECK(pc_trigger_probe_wanted());
+    unsetenv("HOME");
+    CHECK(!pc_trigger_probe_wanted());
+    [NSFileManager.defaultManager removeItemAtPath:home error:nil];
+    printf("  ok   settings_trigger_probe_file\n");
+}
 static void settings_path_from_home(void) {
     setenv("HOME", "/tmp/h", 1);
     CHECK(!strcmp(pc_settings_path(), "/tmp/h/Library/Application Support/poe2-mac-controller/settings.json"));
@@ -55,6 +68,7 @@ int main(void) {
         settings_missing_file_defaults();
         settings_reads_each_key();
         settings_bad_json_defaults();
+        settings_trigger_probe_file();
         settings_path_from_home();
     }
     return failures ? 1 : 0;

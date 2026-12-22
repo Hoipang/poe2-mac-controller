@@ -2,7 +2,8 @@
 # The app's command line (build/app-bin) on a temp home and a stand-in Steam folder: install, update from 0.1.2,
 # settings, uninstall, hand-over to PoE2 Mac Boost, and the version gate. Never touches the real ~/Library or Steam:
 # HOME and CFFIXED_USER_HOME (what NSHomeDirectory follows) point at a temp folder, POE2_STEAM_DIR at a stand-in Steam
-# (which also counts as closed), and POE2_CONTROLLER_RESOURCES at a temp copy of the app's resources.
+# (which also counts as closed, and the game as not running), and POE2_CONTROLLER_RESOURCES at a temp copy of the app's
+# resources.
 set -u
 root=${0:A:h:h}
 bin=$root/build/app-bin
@@ -75,7 +76,7 @@ fresh() {  # name, launch options (<C> and <B>: the two folders), Steam Input: a
     lo=${lo//<C>/$C}; lo=${lo//<B>/$B}
     config "$lo" "${3:-}" > $cfg
 }
-app() { HOME=$home CFFIXED_USER_HOME=$home POE2_STEAM_DIR=$steam POE2_CONTROLLER_RESOURCES=$res $bin "$@"; }
+app() { HOME=$home CFFIXED_USER_HOME=$home POE2_STEAM_DIR=$steam POE2_CONTROLLER_RESOURCES=$res POE2_TEST_GAME_RUNNING=${POE2_TEST_GAME_RUNNING:-0} $bin "$@"; }
 line() {  # the game's launch options, unescaped; (none) if absent
     local l=$(sed -n '/"2694490"/,/}/s/^[[:space:]]*"LaunchOptions"[[:space:]]*"\(.*\)"$/\1/p' $cfg)
     [[ -n $l ]] && print -r -- ${l//\\\"/\"} || print "(none)"
@@ -150,6 +151,12 @@ app --set bogus=off >/dev/null 2>&1; rc=$?
 check "set_and_read_settings: unknown setting refused" 64 $rc
 app --set rumble=maybe >/dev/null 2>&1; rc=$?
 check "set_and_read_settings: bad value refused" 64 $rc
+
+# uninstall_refused_while_game_runs
+fresh running
+app --install >/dev/null 2>&1
+out=$(POE2_TEST_GAME_RUNNING=1 app --uninstall 2>&1); rc=$?
+check "uninstall_refused_while_game_runs: message, nothing removed" "Quit Path of Exile 2 first.|1|present" "$out|$rc|$([[ -e $C ]] && print present)"
 
 # uninstall_restores
 fresh restore '%command% --nologo \"-x\"' 0

@@ -10,3 +10,7 @@ pc_settings_t pc_settings_read(const char *path);
 
 // $HOME/Library/Application Support/poe2-mac-controller/settings.json (NULL if HOME is not set).
 const char *pc_settings_path(void);
+
+// The adaptive-trigger probe (an undocumented experiment, not in Settings): on while a file named trigger-probe exists
+// in the same folder.
+bool pc_trigger_probe_wanted(void);

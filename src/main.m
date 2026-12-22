@@ -241,10 +241,9 @@ static void __attribute__((constructor)) boot(void) {
     int nbp = 2;
     // Rumble: a third breakpoint at the player tick creates the haptics object the Mac build never creates.
     void *(*game_new)(size_t) = (void *(*)(size_t))dlsym(RTLD_MAIN_ONLY, "_Znwm");  // the game's own operator new
-    // Rumble is on unless turned off in Settings; the trigger probe is opt-in. (The crashes on 2026-12-17 were the world
-    // panel bug below, not rumble: same backtrace, opening the inventory.)
-    const char *pv = getenv("POE2_CONTROLLER_TRIGGER_PROBE");
-    bool want_rumble = settings.rumble, want_probe = pv && *pv && strcmp(pv, "0");
+    // Rumble is on unless turned off in Settings; the trigger probe is opt-in (a trigger-probe file in the folder). (The
+    // crashes on 2026-12-17 were the world panel bug below, not rumble: same backtrace, opening the inventory.)
+    bool want_rumble = settings.rumble, want_probe = pc_trigger_probe_wanted();
     if (want_rumble) start_clips(&t, slide);
     if (!want_rumble) pg_log("rumble off (Settings)");
     else if (!t.haptics) pg_log("rumble unavailable: %s (controllers work without it)", t.haptics_error);

@@ -11,6 +11,13 @@
 static NSString *const kGameAppId = @"2694490";
 static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 
+// With a stand-in Steam (POE2_STEAM_DIR, tests) the game counts as running only if POE2_TEST_GAME_RUNNING=1.
+static BOOL gameRunning(void) {
+    NSDictionary *env = NSProcessInfo.processInfo.environment;
+    if ([env[@"POE2_STEAM_DIR"] length]) return [env[@"POE2_TEST_GAME_RUNNING"] isEqual:@"1"];
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count > 0;
+}
+
 @implementation PCStatus
 - (BOOL)launcherSet { return self.host == SLHostSelf || self.host == SLHostPeer; }
 - (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && self.steamInputOn && !self.layoutOverrides.count; }
@@ -112,7 +119,7 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
     s.steamInputOn = SCRead(cfg).steamInputOn;
     s.layoutOverrides = SCLayoutOverrides(cfg);
     s.steamRunning = SCSteamRunning();
-    s.gameRunning = [NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count > 0;
+    s.gameRunning = gameRunning();
     s.lastSession = self.lastSession;
     return s;
 }
@@ -237,7 +244,7 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 }
 
 + (BOOL)uninstall:(NSString **)message {
-    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count) {
+    if (gameRunning()) {
         if (message) *message = @"Quit Path of Exile 2 first."; return NO;
     }
     [self migrateState];
