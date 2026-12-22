@@ -1,0 +1,275 @@
+// The shared launch option rules (app/SharedLaunch.m) on a stand-in Steam folder and a stand-in home: first install
+// becomes host, a second install leaves the line alone, uninstalling the host hands over or restores, in every order,
+// keeping other tools' options and other games' settings. Shared, byte-identical, with poe2-mac-boost.
+#import <Foundation/Foundation.h>
+
+#import "SharedLaunch.h"
+#import "SteamVDF.h"
+
+static int fails;
+#define CHECK(c, ...) do { if (c) { printf("  ok   "); } else { printf("  FAIL "); fails++; } printf(__VA_ARGS__); printf("\n"); } while (0)
+
+static NSString *cfg;
+static int othersChanged, operations;
+
+// localconfig.vdf with another game's options, another block, and (unless nil) Path of Exile 2's launch options.
+static NSString *config(NSString *launchOptions) {
+    NSMutableString *s = [NSMutableString stringWithString:@"\"UserLocalConfigStore\"\n{\n\t\"friends\"\n\t{\n\t\t\"name\"\t\t\"someone\"\n\t}\n"
+                                                           @"\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n"
+                                                           @"\t\t\t\t\t\"730\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n"];
+    [s appendString:@"\t\t\t\t\t\"2694490\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1765000000\"\n"];
+    if (launchOptions) [s appendFormat:@"\t\t\t\t\t\t\"LaunchOptions\"\t\t\"%@\"\n", SVEscape(launchOptions)];
+    [s appendString:@"\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n\t\"apps\"\n\t{\n\t\t\"2694490\"\n\t\t{\n\t\t}\n\t}\n}\n"];
+    return s;
+}
+static NSString *file(void) { return [NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL]; }
+static void setLine(NSString *line) { [config(line) writeToFile:cfg atomically:YES encoding:NSUTF8StringEncoding error:NULL]; }
+static NSString *line(void) {
+    id lo = SVGet(SCParse(file()) ?: @[], SVLaunchPath());
+    return [lo isKindOfClass:[NSString class]] ? SVUnescape(lo) : nil;
+}
+static const char *shown(void) {  // the line, with the stand-in home's folders shortened
+    NSString *l = line();
+    if (!l) return "(none)";
+    l = [l stringByReplacingOccurrencesOfString:SLFolder(SLController) withString:@"<controller>"];
+    return [l stringByReplacingOccurrencesOfString:SLFolder(SLBoost) withString:@"<boost>"].UTF8String;
+}
+static NSString *quoted(SLProject p) { return [NSString stringWithFormat:@"\"%@\"", SLLauncher(p)]; }
+static NSString *hosted(NSString *pattern, SLProject p) { return [pattern stringByReplacingOccurrencesOfString:@"<L>" withString:quoted(p)]; }
+static NSString *previousFile(SLProject p) { return [SLFolder(p) stringByAppendingPathComponent:@"launch-previous.json"]; }
+static BOOL exists(NSString *path) { return [NSFileManager.defaultManager fileExistsAtPath:path]; }
+static id previous(SLProject p) {  // launch-previous.json's value; nil if no file
+    NSData *d = [NSData dataWithContentsOfFile:previousFile(p)];
+    NSDictionary *j = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+    return [j isKindOfClass:[NSDictionary class]] ? j[@"launch_options"] : nil;
+}
+
+// Counts operations that changed another game's options or another block (other_games_untouched).
+static void checkOthers(void) {
+    NSArray *t = SCParse(file()) ?: @[];
+    operations++;
+    if (![SVGet(t, @[@"UserLocalConfigStore", @"Software", @"Valve", @"Steam", @"apps", @"730", @"LaunchOptions"]) isEqual:@"-novid"] ||
+        ![SVGet(t, @[@"UserLocalConfigStore", @"friends", @"name"]) isEqual:@"someone"] ||
+        ![SVGet(t, @[@"UserLocalConfigStore", @"Software", @"Valve", @"Steam", @"apps", @"2694490", @"LastPlayed"]) isEqual:@"1765000000"])
+        othersChanged++;
+}
+
+// An installed project's files: folder, launch.sh, library, and (if it follows these rules) the peer file.
+static void fakeInstall(SLProject p, BOOL withPeerFile) {
+    [NSFileManager.defaultManager createDirectoryAtPath:SLFolder(p) withIntermediateDirectories:YES attributes:nil error:NULL];
+    [@"#!/bin/sh\n" writeToFile:SLLauncher(p) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    [@"" writeToFile:SLLibrary(p) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    if (withPeerFile) SLWritePeerFile(p, NULL);
+}
+static void removeFiles(SLProject p) { [NSFileManager.defaultManager removeItemAtPath:SLFolder(p) error:NULL]; }
+static void reset(NSString *launchOptions) { removeFiles(SLController); removeFiles(SLBoost); setLine(launchOptions); }
+
+static BOOL install(SLProject p) {
+    fakeInstall(p, YES);
+    NSString *why = nil;
+    BOOL ok = !SLGate(p) && SLInstall(cfg, p, NULL, &why);
+    if (!ok) printf("       install %s: %s\n", SLName(p).UTF8String, why.UTF8String ?: "");
+    checkOthers();
+    return ok;
+}
+static BOOL uninstall(SLProject p) {
+    NSString *why = nil;
+    BOOL ok = SLUninstall(cfg, p, &why);
+    if (!ok) printf("       uninstall %s: %s\n", SLName(p).UTF8String, why.UTF8String ?: "");
+    removeFiles(p);  // the caller's job
+    checkOthers();
+    return ok;
+}
+
+static NSUInteger launchers(NSString *l) {
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"\"[^\"]*poe2-mac-(?:controller|gamepad|boost)[^\"]*/launch\\.sh\"" options:0 error:NULL];
+    return l ? [re numberOfMatchesInString:l options:0 range:NSMakeRange(0, l.length)] : 0;
+}
+// After a step: exactly one launcher of ours, and it is an installed project's.
+static BOOL oneInstalledHost(void) {
+    NSString *l = line();
+    if (launchers(l) != 1) return NO;
+    for (SLProject p = SLController; p <= SLBoost; p++)
+        if (exists(SLLibrary(p)) && [l containsString:quoted(p)]) return YES;
+    return NO;
+}
+
+// Install a, install b, reinstall a, uninstall first, uninstall the other. NULL if every step ends right; else the step.
+static const char *sequence(NSString *original, SLProject a, SLProject b, SLProject firstOut, BOOL (^each)(void)) {
+    reset(original);
+    NSString *before = file();
+    SLProject steps[] = {a, b, a};
+    for (int i = 0; i < 3; i++)
+        if (!install(steps[i]) || !oneInstalledHost() || (each && !each())) return i == 0 ? "first install" : i == 1 ? "second install" : "reinstall";
+    SLProject lastOut = firstOut == a ? b : a;
+    if (!uninstall(firstOut) || !oneInstalledHost() || (each && !each())) return "first uninstall";
+    if (!uninstall(lastOut) || (each && !each())) return "last uninstall";
+    if (![SCParse(file()) isEqual:SCParse(before)]) return "last uninstall: not the original";
+    if (exists(SLFolder(a)) || exists(SLFolder(b))) return "files left";
+    return NULL;
+}
+
+int main(void) {
+    @autoreleasepool {
+        printf("shared launch option\n");
+        NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+        NSString *home = [root stringByAppendingPathComponent:@"home"], *steam = [root stringByAppendingPathComponent:@"steam"];
+        // NSHomeDirectory() follows CFFIXED_USER_HOME, not HOME: set both before anything asks.
+        setenv("HOME", home.fileSystemRepresentation, 1);
+        setenv("CFFIXED_USER_HOME", home.fileSystemRepresentation, 1);
+        setenv("POE2_STEAM_DIR", steam.fileSystemRepresentation, 1);
+        unsetenv("POE2_TEST_STEAM_RUNNING");
+        NSString *dir = [steam stringByAppendingPathComponent:@"userdata/12345/config"];
+        cfg = [dir stringByAppendingPathComponent:@"localconfig.vdf"];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
+        NSString *why = nil;
+
+        CHECK([SLFolder(SLController) isEqual:[home stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-controller"]] &&
+              [SLLibrary(SLBoost) isEqual:[home stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-boost/libpoe2boost.dylib"]] &&
+              [SLLauncher(SLBoost).lastPathComponent isEqual:@"launch.sh"] && [SLLibrary(SLController).lastPathComponent isEqual:@"libpoe2controller.dylib"],
+              "folders, launchers and libraries in the home folder");
+        fakeInstall(SLBoost, YES);
+        CHECK([[NSString stringWithContentsOfFile:[SLFolder(SLBoost) stringByAppendingPathComponent:@"peer"] encoding:NSUTF8StringEncoding error:NULL] isEqual:@"1\n"],
+              "peer file holds the protocol version");
+
+        // first_install_becomes_host
+        NSArray *originals = @[@"-novid %command%", @"%command% --x", NSNull.null];
+        NSArray *expected = @[hosted(@"-novid <L> %command%", SLBoost), hosted(@"<L> %command% --x", SLBoost), hosted(@"<L> %command%", SLBoost)];
+        for (NSUInteger i = 0; i < originals.count; i++) {
+            NSString *o = originals[i] == NSNull.null ? nil : originals[i];
+            reset(o);
+            BOOL ok = install(SLBoost);
+            CHECK(ok && [line() isEqual:expected[i]] && [previous(SLBoost) isEqual:originals[i]] && SLRead(cfg, SLBoost).host == SLHostSelf,
+                  "first_install_becomes_host: '%s' -> '%s', saved %s", o.UTF8String ?: "", shown(), [previous(SLBoost) description].UTF8String);
+        }
+
+        // second_install_keeps_host
+        reset(@"-novid %command%");
+        install(SLController);
+        NSString *unchanged = file();
+        CHECK(install(SLBoost) && [file() isEqual:unchanged] && !exists(previousFile(SLBoost)) && SLRead(cfg, SLBoost).host == SLHostPeer,
+              "second_install_keeps_host: line unchanged, nothing saved for the second");
+
+        // uninstall_non_host_leaves_line
+        CHECK(uninstall(SLBoost) && [file() isEqual:unchanged] && [previous(SLController) isEqual:@"-novid %command%"],
+              "uninstall_non_host_leaves_line");
+
+        // uninstall_host_hands_over
+        reset(@"-a %command% -b");
+        install(SLController);
+        install(SLBoost);
+        CHECK(uninstall(SLController) && [line() isEqual:hosted(@"-a <L> %command% -b", SLBoost)] && [previous(SLBoost) isEqual:@"-a %command% -b"] && !exists(previousFile(SLController)),
+              "uninstall_host_hands_over: %s", shown());
+
+        // uninstall_last_restores
+        for (NSString *o in @[@"-nologo", @"%command% --nologo \"-x\""]) {
+            reset(o);
+            NSString *before = file();
+            install(SLBoost);
+            CHECK(uninstall(SLBoost) && [SCParse(file()) isEqual:SCParse(before)] && [line() isEqual:o], "uninstall_last_restores: '%s'", shown());
+        }
+        reset(nil);
+        NSString *before = file();
+        install(SLBoost);
+        CHECK(uninstall(SLBoost) && [SCParse(file()) isEqual:SCParse(before)] && !line(), "uninstall_last_restores: none before, key removed");
+
+        // every_order_ends_right
+        for (NSString *o in @[@"", @"-novid %command%", @"-nologo"]) {
+            SLProject orders[4][3] = {{SLController, SLBoost, SLController}, {SLController, SLBoost, SLBoost},
+                                      {SLBoost, SLController, SLBoost}, {SLBoost, SLController, SLController}};
+            for (int i = 0; i < 4; i++) {
+                const char *bad = sequence(o.length ? o : nil, orders[i][0], orders[i][1], orders[i][2], nil);
+                CHECK(!bad, "every_order_ends_right: '%s', %s then %s, %s out first%s%s", o.UTF8String, SLName(orders[i][0]).UTF8String,
+                      SLName(orders[i][1]).UTF8String, SLName(orders[i][2]).UTF8String, bad ? ": " : "", bad ?: "");
+            }
+        }
+
+        // settings_on_line_are_returned
+        reset(@"\"/x/poe2-mac-controller/launch.sh\" POE2_CONTROLLER_RUMBLE=0 %command%");
+        fakeInstall(SLController, YES);
+        NSDictionary *s = nil, *rumble = @{@"POE2_CONTROLLER_RUMBLE": @"0"};
+        CHECK(SLInstall(cfg, SLController, &s, &why) && [s isEqual:rumble] && [line() isEqual:hosted(@"<L> %command%", SLController)],
+              "settings_on_line_are_returned: %s, line %s", [[s.allKeys componentsJoinedByString:@" "] stringByAppendingFormat:@"=%@", s.allValues.firstObject].UTF8String, shown());
+        checkOthers();
+        setLine(hosted(@"-a <L> POE2_CONTROLLER_PANEL_FIX=1 POE2_CONTROLLER_MENU_ICON=0 %command%", SLController));
+        NSDictionary *two = @{@"POE2_CONTROLLER_PANEL_FIX": @"1", @"POE2_CONTROLLER_MENU_ICON": @"0"};
+        CHECK(SLInstall(cfg, SLController, &s, &why) && [s isEqual:two] && [line() isEqual:hosted(@"-a <L> %command%", SLController)],
+              "settings_on_line_are_returned: already host, settings taken off in place: %s", shown());
+        checkOthers();
+        unchanged = file();
+        CHECK(SLInstall(cfg, SLController, &s, &why) && s.count == 0 && [file() isEqual:unchanged], "no settings: empty, nothing written");
+
+        // old_peer_blocks_install
+        reset(nil);
+        fakeInstall(SLController, NO);
+        SLState st = SLRead(cfg, SLBoost);
+        CHECK([SLGate(SLBoost) isEqual:@"Update PoE2 Mac Controller to 0.1.3 or later first, then install PoE2 Mac Boost."] && st.peerTooOld && !st.peerInstalled,
+              "old_peer_blocks_install: %s", SLGate(SLBoost).UTF8String);
+        reset(nil);
+        fakeInstall(SLBoost, NO);
+        CHECK([SLGate(SLController) isEqual:@"Update PoE2 Mac Boost to 0.1.0 or later first, then install PoE2 Mac Controller."],
+              "old_peer_blocks_install: the other way round: %s", SLGate(SLController).UTF8String);
+        SLWritePeerFile(SLBoost, NULL);
+        st = SLRead(cfg, SLController);
+        CHECK(!SLGate(SLController) && st.peerInstalled && !st.peerTooOld && st.found && st.host == SLHostNone, "a peer with its peer file: no gate");
+
+        // missing_host_is_repaired
+        reset(@"-novid \"/gone/poe2-mac-controller/launch.sh\" %command%");
+        CHECK(SLRead(cfg, SLBoost).host == SLHostMissing, "missing_host_is_repaired: reported as missing");
+        CHECK(install(SLBoost) && [line() isEqual:hosted(@"-novid <L> %command%", SLBoost)] &&
+              [previous(SLBoost) isEqual:@"-novid %command%"] && SLRead(cfg, SLBoost).host == SLHostSelf,
+              "missing_host_is_repaired: boost is host, the line without the old launcher saved: %s", shown());
+        // The controller's launch.sh deleted by hand, its record of the original line still there: the record moves.
+        reset(nil);
+        install(SLController);
+        [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLController) error:NULL];
+        CHECK(SLRead(cfg, SLBoost).host == SLHostMissing && install(SLBoost) && SLRead(cfg, SLBoost).host == SLHostSelf &&
+              [previous(SLBoost) isEqual:NSNull.null] && !exists(previousFile(SLController)),
+              "missing_host_is_repaired: the earlier record of the original line is kept");
+        CHECK(uninstall(SLController) && SLRead(cfg, SLBoost).host == SLHostSelf, "missing_host_is_repaired: uninstalling the other leaves the host");
+        CHECK(uninstall(SLBoost) && !line(), "missing_host_is_repaired: then the original comes back");
+
+        // An older install's launcher, still on disk (the old folder name): replaced in place, its settings returned.
+        NSString *oldLauncher = [home stringByAppendingPathComponent:@"old/poe2-mac-gamepad/launch.sh"];
+        [NSFileManager.defaultManager createDirectoryAtPath:oldLauncher.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
+        [@"#!/bin/sh\n" writeToFile:oldLauncher atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        reset([NSString stringWithFormat:@"-a \"%@\" POE2_CONTROLLER_RUMBLE=0 %%command%%", oldLauncher]);
+        fakeInstall(SLController, YES);
+        CHECK(SLRead(cfg, SLController).host == SLHostNone && SLInstall(cfg, SLController, &s, &why) && [s isEqual:rumble] &&
+              [line() isEqual:hosted(@"-a <L> %command%", SLController)] && [previous(SLController) isEqual:@"-a %command%"],
+              "an older install's launcher is replaced in place: %s", shown());
+        checkOthers();
+        // My launcher with my files already gone: uninstall still restores the line.
+        [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLController) error:NULL];
+        CHECK(SLRead(cfg, SLController).host == SLHostMissing && uninstall(SLController) && [line() isEqual:@"-a %command%"],
+              "uninstall with its own launch.sh gone: the line is restored, not left pointing at nothing: %s", shown());
+
+        // steam_open_writes_nothing
+        reset(@"-novid %command%");
+        fakeInstall(SLBoost, YES);
+        NSData *bytes = [NSData dataWithContentsOfFile:cfg];
+        setenv("POE2_TEST_STEAM_RUNNING", "1", 1);
+        NSString *why1 = nil, *why2 = nil;
+        BOOL in = SLInstall(cfg, SLBoost, NULL, &why1), out = SLUninstall(cfg, SLBoost, &why2);
+        unsetenv("POE2_TEST_STEAM_RUNNING");
+        CHECK(!in && !out && [why1 isEqual:@"Steam is open"] && [why2 isEqual:@"Steam is open"] && [[NSData dataWithContentsOfFile:cfg] isEqual:bytes] &&
+              !exists(previousFile(SLBoost)), "steam_open_writes_nothing (%s)", why1.UTF8String ?: "");
+
+        // foreign_options_survive_every_step
+        __block int steps = 0;
+        const char *bad = sequence(@"gamemoderun %command% -novid", SLController, SLBoost, SLController, ^BOOL {
+            steps++;
+            return [line() hasPrefix:@"gamemoderun "] && [line() hasSuffix:@"%command% -novid"];
+        });
+        CHECK(!bad && steps == 5, "foreign_options_survive_every_step%s%s", bad ? ": " : "", bad ?: "");
+
+        CHECK(SLUninstall(nil, SLBoost, &why), "no Steam account: uninstall has nothing to do in Steam");
+
+        // other_games_untouched
+        CHECK(operations > 50 && othersChanged == 0, "other_games_untouched: %d operations, %d changed other settings", operations, othersChanged);
+
+        [NSFileManager.defaultManager removeItemAtPath:root error:NULL];
+        printf(fails ? "FAILED: %d\n" : "all passed\n", fails);
+    }
+    return fails != 0;
+}

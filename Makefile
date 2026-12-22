@@ -63,6 +63,9 @@ build/test/test_triggers: tests/test_triggers.c src/triggers.c src/triggers.h | 
 build/test/test_steam_config: tests/test_steam_config.m app/SteamConfig.m app/SteamConfig.h app/SteamVDF.m app/SteamVDF.h | build/test
 	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -Iapp -o $@ tests/test_steam_config.m app/SteamConfig.m app/SteamVDF.m -framework AppKit
 
+build/test/test_shared_launch: tests/test_shared_launch.m app/SharedLaunch.m app/SharedLaunch.h app/SteamVDF.m app/SteamVDF.h | build/test
+	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -Iapp -o $@ tests/test_shared_launch.m app/SharedLaunch.m app/SteamVDF.m -framework AppKit
+
 build/test/test_game_data: tests/test_game_data.c src/xdev.c src/xdev.h src/bundles.c src/bundles.h | build/test
 	clang $(CFLAGS) -o $@ tests/test_game_data.c src/xdev.c src/bundles.c
 
@@ -95,8 +98,9 @@ smoke: build/libpoe2controller.dylib build/test/host_com.GGG.PathOfExile2 build/
 	    build/test/host_com.GGG.PathOfExile2 | grep -q "now: /usr/lib/libz.1.dylib$$" && echo "  ok   only its own DYLD_INSERT_LIBRARIES entry removed"
 	@grep -q "not installing, the game runs unchanged" build/test/home/Library/Logs/poe2-mac-controller.log && echo "  ok   no game code: logs it, installs nothing, host runs"
 
-test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config steam_input/manifest.vdf verify smoke
+test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config build/test/test_shared_launch steam_input/manifest.vdf verify smoke
 	build/test/test_steam_config
+	build/test/test_shared_launch
 	build/test/test_backend
 	build/test/test_xdev
 	build/test/test_game_data
@@ -112,8 +116,8 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 # The app (the download): the library, launcher, layouts and checker inside; it installs them and sets Steam up.
 VERSION := 0.1.2
 APP := build/PoE2 Mac Controller.app
-APP_SRC := app/main.m app/Installer.m app/SteamConfig.m app/SteamVDF.m
-build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h app/SteamVDF.h | build
+APP_SRC := app/main.m app/Installer.m app/SteamConfig.m app/SteamVDF.m app/SharedLaunch.m
+build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h app/SteamVDF.h app/SharedLaunch.h | build
 	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -o $@ $(APP_SRC) -framework AppKit
 # The app icon, every size macOS uses, from the logo.
 build/AppIcon.icns: assets/logo.png
