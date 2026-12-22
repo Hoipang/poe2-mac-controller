@@ -264,7 +264,7 @@ static int commandLine(NSString *cmd, NSString *arg) {
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeCenterX;
     all.spacing = 14;
-    all.edgeInsets = NSEdgeInsetsMake(44, 32, 22, 32);
+    all.edgeInsets = NSEdgeInsetsMake(44, 32, 34, 32);  // room below for the version
     [all setCustomSpacing:10 afterView:logo];
     [all setCustomSpacing:4 afterView:title];
     [all setCustomSpacing:24 afterView:sub];
@@ -274,6 +274,16 @@ static int commandLine(NSString *cmd, NSString *arg) {
     [all setCustomSpacing:18 afterView:links];
     all.translatesAutoresizingMaskIntoConstraints = NO;
     [self.window.contentView addSubview:all];
+    // The app's version, small, in the bottom-right corner.
+    NSString *ver = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    NSTextField *version = [self label:[@"Version " stringByAppendingString:ver ?: @"?"] size:10 bold:NO];
+    version.textColor = NSColor.tertiaryLabelColor;
+    version.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.window.contentView addSubview:version];
+    [NSLayoutConstraint activateConstraints:@[
+        [version.trailingAnchor constraintEqualToAnchor:self.window.contentView.trailingAnchor constant:-12],
+        [version.bottomAnchor constraintEqualToAnchor:self.window.contentView.bottomAnchor constant:-8],
+    ]];
     [NSLayoutConstraint activateConstraints:@[
         [all.leadingAnchor constraintEqualToAnchor:self.window.contentView.leadingAnchor],
         [all.trailingAnchor constraintEqualToAnchor:self.window.contentView.trailingAnchor],

@@ -41,6 +41,18 @@ static NSString *Title(NSString *key) {
              @"menu_icon": @"Input-method icon in the options menu"}[key];
 }
 
+static NSString *Tip(NSString *key) {
+    return @{
+        @"enabled": @"Turns the whole controller library on or off. Off: the game starts as if this tool weren't "
+                    @"installed, with keyboard and mouse only.",
+        @"rumble": @"Plays the game's own rumble effects on your controller: hits, skills, menus and the low-life "
+                   @"heartbeat.",
+        @"panel_fix": @"Fixes a game bug that controller mode runs into: opening the inventory after an area change can "
+                      @"crash the game. Best left on.",
+        @"menu_icon": @"Shows the controller icon next to \"Controller\" in Options → Input → Input Method.",
+    }[key];
+}
+
 static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     NSTextField *t = [NSTextField wrappingLabelWithString:s];
     t.font = bold ? [NSFont boldSystemFontOfSize:size] : [NSFont systemFontOfSize:size];
@@ -80,6 +92,7 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
         NSStackView *row = [NSStackView stackViewWithViews:@[l, s]];
         row.distribution = NSStackViewDistributionFill;
         row.alignment = NSLayoutAttributeCenterY;
+        l.toolTip = s.toolTip = row.toolTip = Tip(k);
         [views addObject:row];
     }
     _switches = switches;
