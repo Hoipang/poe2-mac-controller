@@ -1,0 +1,40 @@
+#!/bin/zsh
+# The shared launcher (scripts/launch.sh): which libraries it loads, and which leading NAME=value arguments it drops.
+# Temp folders only. Needs build/test/print_env (a non-hardened host) and build/test/libdummy.dylib.
+set -u
+root=${0:A:h:h}
+host=$root/build/test/print_env dummy=$root/build/test/libdummy.dylib
+tmp=${$(mktemp -d):A}; trap 'rm -rf "$tmp"' EXIT
+fail=0
+check() {  # name, expected, actual
+    if [[ $2 == $3 ]]; then print "  ok   $1"; else print "  FAIL $1\n       want: $2\n       got:  $3"; fail=1; fi
+}
+setup() {  # which of: controller boost (libs present), peers: which have a peer file
+    base=$tmp/$1; mkdir -p $base
+    for p in poe2-mac-controller:libpoe2controller poe2-mac-boost:libpoe2boost; do
+        d=$base/${p%%:*}; mkdir -p $d; cp $root/scripts/launch.sh $d/launch.sh
+    done
+}
+dib() { "$@" | sed -n 's/^DYLD_INSERT_LIBRARIES=//p'; }
+C=poe2-mac-controller B=poe2-mac-boost
+
+setup a; cp $dummy $base/$C/libpoe2controller.dylib
+check "only controller installed" "$base/$C/libpoe2controller.dylib" "$(dib $base/$C/launch.sh $host)"
+
+setup b; cp $dummy $base/$B/libpoe2boost.dylib
+check "only boost installed" "$base/$B/libpoe2boost.dylib" "$(dib $base/$B/launch.sh $host)"
+
+setup c; cp $dummy $base/$C/libpoe2controller.dylib; cp $dummy $base/$B/libpoe2boost.dylib
+print 1 > $base/$C/peer; print 1 > $base/$B/peer
+want="$base/$C/libpoe2controller.dylib:$base/$B/libpoe2boost.dylib"
+check "both, run from controller" "$want" "$(dib $base/$C/launch.sh $host)"
+check "both, run from boost" "$want" "$(dib $base/$B/launch.sh $host)"
+
+setup d; cp $dummy $base/$C/libpoe2controller.dylib; cp $dummy $base/$B/libpoe2boost.dylib
+check "peer without peer file is left out (from controller)" "$base/$C/libpoe2controller.dylib" "$(dib $base/$C/launch.sh $host)"
+check "peer without peer file is left out (from boost)" "$base/$B/libpoe2boost.dylib" "$(dib $base/$B/launch.sh $host)"
+
+check "leading NAME=value is not exported" "POE2_X=(unset)" "$($base/$B/launch.sh POE2_X=1 $host | grep '^POE2_X=')"
+out=$($base/$B/launch.sh /nonexistent/game 2>&1); rc=$?
+check "missing game: message and status 1" "poe2-mac: game not found: /nonexistent/game 1" "$out $rc"
+exit $fail

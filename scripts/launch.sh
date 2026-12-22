@@ -1,28 +1,34 @@
 #!/bin/zsh
-# Steam Launch Options launcher.
+# Steam Launch Options launcher, shared by poe2-mac-controller and poe2-mac-boost (the same file in both).
 #   Launch Options:  "<this script>" %command%
-#   Settings:        "<this script>" POE2_CONTROLLER_RUMBLE=0 %command%
-# On macOS, Steam doesn't take NAME=value in front of the command (it tries to run "NAME=value" as the program), and
-# %command% is the game's .app bundle. This starts the bundle the normal macOS way (LaunchServices, as Steam and the
-# Finder do), so the game comes up as the active app and its full-screen setting applies, with the library added to
-# DYLD_INSERT_LIBRARIES. Steam's own variables for the game (SteamAppId, ...) and every POE2_* setting are passed on.
-# The script waits until the game quits, so Steam sees the game running for the whole session.
+# The folder this script sits in is the host: its library is always loaded. The other project is the peer: its library
+# is added when it is installed (its folder has a "peer" file and its library), so either project's launch option
+# loads both. Leading NAME=value arguments (left over from older launch options) are skipped, not exported.
+# On macOS, Steam doesn't take NAME=value in front of the command, and %command% is the game's .app bundle. This starts
+# the bundle the normal macOS way (LaunchServices, as Steam and the Finder do), so the game comes up as the active app
+# and its full-screen setting applies, with the libraries added to DYLD_INSERT_LIBRARIES. Steam's own variables for the
+# game (SteamAppId, ...) and SDL_* are passed on. The script waits until the game quits, so Steam sees it running.
 set -u
-here=${0:A:h}
-lib="$here/libpoe2controller.dylib"
-while [[ ${1:-} == [A-Za-z_]*=* ]]; do export "$1"; shift; done
+here=${0:A:h} base=${0:A:h:h} libs=()
+for entry in poe2-mac-controller/libpoe2controller.dylib poe2-mac-boost/libpoe2boost.dylib; do
+    dir=$base/${entry%%/*} lib=$base/$entry
+    [[ -f $lib ]] || continue
+    [[ $dir == $here || -f $dir/peer ]] && libs+=$lib
+done
+lib=${(j.:.)libs}
+while [[ ${1:-} == [A-Za-z_]*=* ]]; do shift; done
 app=${1:-}
 [[ -n $app ]] && shift
 app=${app%/}
 if [[ $app != *.app ]]; then  # not a bundle: start the program directly
-    [[ -x $app ]] || { print -u2 "poe2-mac-controller: game not found: $app"; exit 1; }
-    [[ -f $lib ]] && export DYLD_INSERT_LIBRARIES="$lib${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
+    [[ -x $app ]] || { print -u2 "poe2-mac: game not found: $app"; exit 1; }
+    [[ -n $lib ]] && export DYLD_INSERT_LIBRARIES="$lib${DYLD_INSERT_LIBRARIES:+:$DYLD_INSERT_LIBRARIES}"
     exec "$app" "$@"
 fi
-[[ -d $app ]] || { print -u2 "poe2-mac-controller: game not found: $app"; exit 1; }
+[[ -d $app ]] || { print -u2 "poe2-mac: game not found: $app"; exit 1; }
 envs=()
-[[ -f $lib ]] && envs+=(--env "DYLD_INSERT_LIBRARIES=$lib")
+[[ -n $lib ]] && envs+=(--env "DYLD_INSERT_LIBRARIES=$lib")
 for line in ${(f)"$(/usr/bin/env)"}; do
-    [[ $line == (Steam|STEAM|POE2_|SDL_)*=* ]] && envs+=(--env "$line")
+    [[ $line == (Steam|STEAM|SDL_)*=* ]] && envs+=(--env "$line")
 done
 exec /usr/bin/open -W -n -a "$app" "${envs[@]}" --args "$@"

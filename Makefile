@@ -10,7 +10,7 @@ LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src
 LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h src/diag.h src/steam_input.h
 FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreGraphics
 
-.PHONY: all app dmg test verify smoke sigs clean install
+.PHONY: all app dmg test verify smoke launcher-test sigs clean install
 all: app
 
 $(MIGSRC) $(GEN)/mach_exc.h: | $(GEN)
@@ -90,6 +90,17 @@ build/test/host_%: tests/fake_host.c | build/test
 	clang $(ARCH) -o $@ tests/fake_host.c -Wl,-sectcreate,__TEXT,__info_plist,$@.plist
 	codesign -f -s - -o runtime --entitlements tests/game-entitlements.plist $@
 
+# The shared launcher script, run against a plain (non-hardened) host that prints its environment.
+build/test/print_env: tests/print_env.c | build/test
+	clang $(ARCH) -Wall -Wextra -Werror -o $@ tests/print_env.c
+	codesign -f -s - $@
+build/test/libdummy.dylib: | build/test
+	printf 'int poe2_dummy;\n' > build/test/dummy.c
+	clang $(ARCH) -dynamiclib -o $@ build/test/dummy.c
+	codesign -f -s - $@
+launcher-test: build/test/print_env build/test/libdummy.dylib scripts/launch.sh tests/test_launcher.sh
+	tests/test_launcher.sh
+
 smoke: build/libpoe2controller.dylib build/test/host_com.GGG.PathOfExile2 build/test/host_com.example.other
 	@rm -rf build/test/home && mkdir -p build/test/home/Library/Logs
 	@HOME=$(CURDIR)/build/test/home DYLD_INSERT_LIBRARIES=$(CURDIR)/build/libpoe2controller.dylib build/test/host_com.example.other >/dev/null
@@ -98,7 +109,7 @@ smoke: build/libpoe2controller.dylib build/test/host_com.GGG.PathOfExile2 build/
 	    build/test/host_com.GGG.PathOfExile2 | grep -q "now: /usr/lib/libz.1.dylib$$" && echo "  ok   only its own DYLD_INSERT_LIBRARIES entry removed"
 	@grep -q "not installing, the game runs unchanged" build/test/home/Library/Logs/poe2-mac-controller.log && echo "  ok   no game code: logs it, installs nothing, host runs"
 
-test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config build/test/test_shared_launch steam_input/manifest.vdf verify smoke
+test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config build/test/test_shared_launch steam_input/manifest.vdf verify smoke launcher-test
 	build/test/test_steam_config
 	build/test/test_shared_launch
 	build/test/test_backend
