@@ -29,10 +29,12 @@ NSString *SLGate(SLProject me);      // nil, or "Update <peer> to <version> or l
 // only %command%) is saved to <my folder>/launch-previous.json {"launch_options": …}, or the peer's record is taken
 // over (removed from its folder only once the line is written).
 // POE2_[A-Z_]+=value tokens right after any of our launchers are removed and returned in *settings (name → value).
+// With settings NULL (a caller not collecting them) they stay where they are while the line has a host (Self/Peer).
 BOOL SLInstall(NSString *configPath, SLProject me, NSDictionary<NSString *, NSString *> **settings, NSString **why);
 // Steam closed. Me host + peer installed (with its launch.sh): peer's launcher replaces mine in place,
 // launch-previous.json moves to the peer's folder (also on a later call, if it was left behind). Me host, no peer:
 // line restored from launch-previous.json (key removed when it was nil; with no record, the line without ours).
-// "Me host" includes my launcher whose launch.sh is already gone. Peer host, none or another missing launcher: Steam
-// untouched. Always deletes my launch-previous.json afterwards. No Steam account: YES, even with Steam open.
+// "Me host" includes my launcher whose launch.sh is already gone, and any launcher of ours whose launch.sh is gone (the
+// other's folder deleted by hand: its record went with it, so with none of mine the line without ours comes back).
+// Peer host or none: Steam untouched. Always deletes my launch-previous.json afterwards. No Steam account: YES, even with Steam open.
 BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why);

@@ -150,7 +150,8 @@ BOOL SLInstall(NSString *configPath, SLProject me, NSDictionary<NSString *, NSSt
     NSArray *before = SCParse(SCWrite(tree));
     NSString *line = lineIn(tree);
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
-    NSString *next = rewrite(line, nil, found);  // settings off, launchers where they are
+    // Settings off, launchers where they are; only for a caller that keeps them (else they stay for their owner).
+    NSString *next = settings ? rewrite(line, nil, found) : line;
     SLHost host = hostOf(line, me);
     BOOL becomeHost = host != SLHostSelf && host != SLHostPeer;
     if (becomeHost) {
@@ -176,8 +177,9 @@ BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why) {
     NSArray *before = SCParse(SCWrite(tree));
     NSString *line = lineIn(tree);
     SLProject peer = Peer(me);
-    // My launcher, even with its launch.sh already gone: hand over or restore rather than leave a dead launcher.
-    if ([hostPath(line) isEqual:SLLauncher(me)]) {
+    // My launcher, even with its launch.sh already gone, or any launcher of ours that's gone (its folder deleted by
+    // hand, its record with it): hand over or restore rather than leave a dead launcher.
+    if ([hostPath(line) isEqual:SLLauncher(me)] || hostOf(line, me) == SLHostMissing) {
         BOOL handOver = canHost(peer);
         if (handOver) {
             SVPut(tree, SVLaunchPath(), SVEscape(rewrite(line, SLLauncher(peer), nil)));

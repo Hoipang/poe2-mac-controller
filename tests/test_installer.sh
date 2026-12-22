@@ -131,7 +131,9 @@ before=$(cat $cfg)
 POE2_TEST_STEAM_RUNNING=1 app --install >/dev/null 2>&1; rc=$?
 check "install_steam_open: needs Steam closed (exit 2), Steam untouched" "2|$before" "$rc|$(cat $cfg)"
 check "install_steam_open: files and peer file updated" "yes|1" "$(cmp -s $res/launch.sh "$C/launch.sh" && print yes)|$(cat "$C/peer" 2>/dev/null)"
+check "install_steam_open: status says the settings are still on the line" "--  settings from 0.1.2 still on Steam's launch option: quit Steam and run --install to move them" "$(app --status | grep 'settings from 0.1.2')"
 app --install >/dev/null 2>&1
+check "install_steam_open: settings moved: no longer in status" "" "$(app --status | grep 'settings from 0.1.2')"
 POE2_TEST_STEAM_RUNNING=1 app --install >/dev/null 2>&1; rc=$?
 check "install_steam_open: once set up, reinstall with Steam open is done (exit 0)" 0 $rc
 POE2_TEST_STEAM_RUNNING=1 app --uninstall >/dev/null 2>&1; rc=$?
@@ -173,7 +175,7 @@ fresh handover '-nologo'
 app --install >/dev/null 2>&1
 fakeBoost
 out=$(app --uninstall 2>&1); rc=$?
-check "uninstall_hands_to_boost: exit 0" 0 $rc
+check "uninstall_hands_to_boost: exit 0, message" "0|Uninstalled. The game's launch option is now PoE2 Mac Boost's; Steam Input is back to what it was." "$rc|$out"
 check "uninstall_hands_to_boost: boost's launcher on the line" "\"$B/launch.sh\" %command% -nologo" "$(line)"
 check "uninstall_hands_to_boost: controller folder gone" "gone" "$([[ -e $C ]] || print gone)"
 check "uninstall_hands_to_boost: Steam Input restored" "(none)" "$(input)"
@@ -186,6 +188,21 @@ out=$(app --install 2>&1); rc=$?
 check "install_next_to_boost: exit 0, line unchanged, Steam Input on" "0|\"$B/launch.sh\" %command%|2" "$rc|$(line)|$(input)"
 check "install_next_to_boost: status" "ok  Steam launch option: PoE2 Mac Boost's (loads both)" "$(app --status | grep 'Steam launch option')"
 
+# uninstall_next_to_boost: boost is host; the controller goes, the line stays
+out=$(app --uninstall 2>&1); rc=$?
+check "uninstall_next_to_boost: exit 0, message, line unchanged" "0|Uninstalled. PoE2 Mac Boost stays set up in Steam; Steam Input is back to what it was.|\"$B/launch.sh\" %command%" "$rc|$out|$(line)"
+
+# uninstall_clears_missing_boost: boost was host, its folder deleted by hand; the last uninstall must not leave a
+# launcher that doesn't exist (the game would no longer start from Steam)
+fresh gonehost '\"<B>/launch.sh\" %command% -nologo'
+fakeBoost
+app --install >/dev/null 2>&1
+rm -rf "$B"
+check "uninstall_clears_missing_boost: status" "--  Steam launch option: points to a launcher that's gone (install again to repair)" "$(app --status | grep 'Steam launch option')"
+out=$(app --uninstall 2>&1); rc=$?
+check "uninstall_clears_missing_boost: exit 0, message" "0|Uninstalled. Steam's settings for the game are back to what they were." "$rc|$out"
+check "uninstall_clears_missing_boost: no launcher left on the line, Steam Input back" "%command% -nologo|(none)" "$(line)|$(input)"
+
 # install_refused_next_to_old_boost: a boost install without a peer file
 fresh gate
 fakeBoost old
@@ -193,5 +210,13 @@ before=$(cat $cfg)
 out=$(app --install 2>&1); rc=$?
 check "install_refused_next_to_old_boost: message" "Update PoE2 Mac Boost to 0.1.0 or later first, then install PoE2 Mac Controller.|1" "$(print -r -- $out | head -1)|$rc"
 check "install_refused_next_to_old_boost: nothing changed" "$before|absent" "$(cat $cfg)|$([[ -e $C ]] && print present || print absent)"
+
+# resources_override_needs_test_steam: without POE2_STEAM_DIR the app takes its own resources, not
+# POE2_CONTROLLER_RESOURCES (still a temp home: Steam's folder there is the stand-in)
+fresh override
+steam2="$home/Library/Application Support/Steam"
+mkdir -p ${steam2:h}; mv $steam $steam2
+HOME=$home CFFIXED_USER_HOME=$home POE2_CONTROLLER_RESOURCES=$res $bin --install >/dev/null 2>&1
+check "resources_override_needs_test_steam: stand-in library not used" "not used" "$(cmp -s $res/libpoe2controller.dylib "$C/libpoe2controller.dylib" || print 'not used')"
 
 exit $fail

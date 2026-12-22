@@ -19,6 +19,7 @@ static void printStatus(PCStatus *s) {
                    : s.host == SLHostMissing ? @": points to a launcher that's gone (install again to repair)" : @": not set";
     print_line([NSString stringWithFormat:@"%@ Steam launch option%@", mark(s.launcherSet), host]);
     if (s.peerTooOld) print_line([NSString stringWithFormat:@"%@ %@", mark(NO), SLGate(SLController)]);
+    if (s.settingsPending) print_line([NSString stringWithFormat:@"%@ settings from 0.1.2 still on Steam's launch option: quit Steam and run --install to move them", mark(NO)]);
     print_line([NSString stringWithFormat:@"%@ Steam Input for the game", mark(s.steamInputOn)]);
     print_line([NSString stringWithFormat:@"%@ Steam controller layout%@", mark(!s.layoutOverrides.count),
                 s.layoutOverrides.count ? [@": Steam has its own layout saved for the game, which replaces this tool's ("
@@ -102,6 +103,8 @@ static int commandLine(NSString *cmd, NSString *arg) {
                                           : s.host == SLHostPeer ? [NSString stringWithFormat:@"Steam is set up (%@'s launch option loads both, Steam Input)", SLName(SLBoost)]
                                           : @"Steam is set up (launch option, Steam Input)"]];
     if (s.peerTooOld) [self.rows addArrangedSubview:[self row:NO text:SLGate(SLController)]];
+    if (s.settingsPending)
+        [self.rows addArrangedSubview:[self row:NO text:@"Settings from version 0.1.2 are still in Steam's launch option: quit Steam and click Install to move them to Settings"]];
     if (s.layoutOverrides.count) {
         [self.rows addArrangedSubview:[self row:NO text:[NSString stringWithFormat:
             @"Steam has its own layout saved for Path of Exile 2, which replaces this tool's layout (%@). "

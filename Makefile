@@ -108,11 +108,13 @@ launcher-test: build/test/print_env build/test/libdummy.dylib scripts/launch.sh 
 installer-test: build/app-bin scripts/launch.sh tests/test_installer.sh
 	tests/test_installer.sh
 
+# A temp home for both HOME and CFFIXED_USER_HOME (what NSHomeDirectory follows, e.g. diag.m looking at Steam): never
+# the real home or Steam folder.
 smoke: build/libpoe2controller.dylib build/test/host_com.GGG.PathOfExile2 build/test/host_com.example.other
 	@rm -rf build/test/home && mkdir -p build/test/home/Library/Logs
-	@HOME=$(CURDIR)/build/test/home DYLD_INSERT_LIBRARIES=$(CURDIR)/build/libpoe2controller.dylib build/test/host_com.example.other >/dev/null
+	@HOME=$(CURDIR)/build/test/home CFFIXED_USER_HOME=$(CURDIR)/build/test/home DYLD_INSERT_LIBRARIES=$(CURDIR)/build/libpoe2controller.dylib build/test/host_com.example.other >/dev/null
 	@test ! -f build/test/home/Library/Logs/poe2-mac-controller.log && echo "  ok   other app: library inactive"
-	@HOME=$(CURDIR)/build/test/home DYLD_INSERT_LIBRARIES=/usr/lib/libz.1.dylib:$(CURDIR)/build/libpoe2controller.dylib \
+	@HOME=$(CURDIR)/build/test/home CFFIXED_USER_HOME=$(CURDIR)/build/test/home DYLD_INSERT_LIBRARIES=/usr/lib/libz.1.dylib:$(CURDIR)/build/libpoe2controller.dylib \
 	    build/test/host_com.GGG.PathOfExile2 | grep -q "now: /usr/lib/libz.1.dylib$$" && echo "  ok   only its own DYLD_INSERT_LIBRARIES entry removed"
 	@grep -q "not installing, the game runs unchanged" build/test/home/Library/Logs/poe2-mac-controller.log && echo "  ok   no game code: logs it, installs nothing, host runs"
 
@@ -153,6 +155,7 @@ app: build/libpoe2controller.dylib build/verify build/app-bin build/AppIcon.icns
 	cp build/app-bin "$(APP)/Contents/MacOS/PoE2 Mac Controller"
 	cp build/libpoe2controller.dylib build/verify scripts/launch.sh build/AppIcon.icns "$(APP)/Contents/Resources/"
 	cp -R steam_input "$(APP)/Contents/Resources/"
+	strip -S "$(APP)/Contents/Resources/libpoe2controller.dylib"  # the shipped copy: no debug symbols (they carry this machine's paths)
 	codesign -f -s - "$(APP)/Contents/Resources/verify" "$(APP)/Contents/Resources/libpoe2controller.dylib"
 	codesign -f -s - "$(APP)"
 

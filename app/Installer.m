@@ -11,16 +11,18 @@
 static NSString *const kGameAppId = @"2694490";
 static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 
-// With a stand-in Steam (POE2_STEAM_DIR, tests) the game counts as running only if POE2_TEST_GAME_RUNNING=1.
+// The test hooks below count only with a stand-in Steam (POE2_STEAM_DIR): a stray variable can't change a real install.
+static BOOL testing(void) { return [NSProcessInfo.processInfo.environment[@"POE2_STEAM_DIR"] length] > 0; }
+
+// With a stand-in Steam the game counts as running only if POE2_TEST_GAME_RUNNING=1.
 static BOOL gameRunning(void) {
-    NSDictionary *env = NSProcessInfo.processInfo.environment;
-    if ([env[@"POE2_STEAM_DIR"] length]) return [env[@"POE2_TEST_GAME_RUNNING"] isEqual:@"1"];
+    if (testing()) return [NSProcessInfo.processInfo.environment[@"POE2_TEST_GAME_RUNNING"] isEqual:@"1"];
     return [NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count > 0;
 }
 
 @implementation PCStatus
 - (BOOL)launcherSet { return self.host == SLHostSelf || self.host == SLHostPeer; }
-- (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && self.steamInputOn && !self.layoutOverrides.count; }
+- (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && !self.settingsPending && self.steamInputOn && !self.layoutOverrides.count; }
 @end
 
 @implementation PCInstaller
@@ -33,7 +35,7 @@ static BOOL gameRunning(void) {
 + (NSString *)launchRecord { return [self.dataDir stringByAppendingPathComponent:@"launch-previous.json"]; }  // SharedLaunch's
 + (NSString *)logPath { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/poe2-mac-controller.log"]; }
 + (NSString *)resource:(NSString *)name {
-    NSString *dir = NSProcessInfo.processInfo.environment[@"POE2_CONTROLLER_RESOURCES"];  // tests: the app's files without the .app
+    NSString *dir = testing() ? NSProcessInfo.processInfo.environment[@"POE2_CONTROLLER_RESOURCES"] : nil;  // tests: the app's files without the .app
     return [(dir.length ? dir : NSBundle.mainBundle.resourcePath) stringByAppendingPathComponent:name];
 }
 
@@ -116,6 +118,7 @@ static BOOL gameRunning(void) {
     s.host = sl.host;
     s.peerInstalled = sl.peerInstalled;
     s.peerTooOld = sl.peerTooOld;
+    s.settingsPending = [self settingsOnLine:cfg];
     s.steamInputOn = SCRead(cfg).steamInputOn;
     s.layoutOverrides = SCLayoutOverrides(cfg);
     s.steamRunning = SCSteamRunning();
@@ -249,8 +252,7 @@ static BOOL gameRunning(void) {
     }
     [self migrateState];
     NSString *cfg = SCConfigPath(), *why = nil;
-    SLState st = SLRead(cfg, SLController);
-    BOOL handOver = st.host == SLHostSelf && st.peerInstalled;
+    SLHost was = SLRead(cfg, SLController).host;
     if (!SLUninstall(cfg, SLController, &why) || !SCRestoreInput(cfg, self.stateFile, &why)) {
         if (message) *message = [why isEqual:@"Steam is open"] ? @"Steam must be closed to put its settings back."
                                                                : [NSString stringWithFormat:@"Couldn't restore Steam's settings: %@.", why];
@@ -258,9 +260,11 @@ static BOOL gameRunning(void) {
     }
     [NSFileManager.defaultManager removeItemAtPath:self.dataDir error:NULL];  // settings.json included
     [NSFileManager.defaultManager removeItemAtPath:self.legacyDir error:NULL];
-    if (message) *message = handOver ? [NSString stringWithFormat:@"Uninstalled. The game's launch option is now %@'s; Steam Input is back to what it was.", SLName(SLBoost)]
-                                     : st.host == SLHostPeer ? [NSString stringWithFormat:@"Uninstalled. %@ stays set up in Steam; Steam Input is back to what it was.", SLName(SLBoost)]
-                                     : @"Uninstalled. Steam's settings for the game are back to what they were.";
+    // From the line as it is now: boost's launcher (handed over, or it was host already) or none of ours (restored).
+    BOOL peerHost = SLRead(cfg, SLController).host == SLHostPeer;
+    if (message) *message = peerHost && was != SLHostPeer ? [NSString stringWithFormat:@"Uninstalled. The game's launch option is now %@'s; Steam Input is back to what it was.", SLName(SLBoost)]
+                          : peerHost ? [NSString stringWithFormat:@"Uninstalled. %@ stays set up in Steam; Steam Input is back to what it was.", SLName(SLBoost)]
+                          : @"Uninstalled. Steam's settings for the game are back to what they were.";
     return YES;
 }
 

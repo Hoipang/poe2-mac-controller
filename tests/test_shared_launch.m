@@ -200,6 +200,21 @@ int main(void) {
         unchanged = file();
         CHECK(SLInstall(cfg, SLController, &s, &why) && s.count == 0 && [file() isEqual:unchanged], "no settings: empty, nothing written");
 
+        // settings_left_for_their_owner: a caller not collecting settings (settings NULL) leaves them on the line when
+        // the line already has a host, so the other project still finds its own.
+        reset(nil);
+        fakeInstall(SLController, YES);
+        setLine(hosted(@"-a <L> POE2_CONTROLLER_RUMBLE=0 %command%", SLController));
+        unchanged = file();
+        CHECK(install(SLBoost) && [file() isEqual:unchanged] && SLRead(cfg, SLBoost).host == SLHostPeer,
+              "settings_left_for_their_owner: the other's launcher is host: line unchanged: %s", shown());
+        setLine(hosted(@"-a <L> POE2_CONTROLLER_RUMBLE=0 %command%", SLBoost));
+        unchanged = file();
+        CHECK(install(SLBoost) && [file() isEqual:unchanged], "settings_left_for_their_owner: already host: line unchanged: %s", shown());
+        CHECK(SLInstall(cfg, SLController, &s, &why) && [s isEqual:rumble] && [line() isEqual:hosted(@"-a <L> %command%", SLBoost)],
+              "settings_left_for_their_owner: the owner still collects them: %s", shown());
+        checkOthers();
+
         // old_peer_blocks_install
         reset(nil);
         fakeInstall(SLController, NO);
@@ -229,6 +244,34 @@ int main(void) {
               "missing_host_is_repaired: the earlier record of the original line is kept");
         CHECK(uninstall(SLController) && SLRead(cfg, SLBoost).host == SLHostSelf, "missing_host_is_repaired: uninstalling the other leaves the host");
         CHECK(uninstall(SLBoost) && !line(), "missing_host_is_repaired: then the original comes back");
+
+        // missing_peer_host_cleared_by_last_uninstall: the controller is host, boost installed, the controller's folder
+        // deleted by hand (its record with it). Uninstalling boost must not leave a launcher that doesn't exist.
+        for (NSString *o in @[@"-novid %command%", @"%command% --x", @""]) {
+            reset(o.length ? o : nil);
+            NSString *orig = file();
+            install(SLController);
+            install(SLBoost);
+            removeFiles(SLController);
+            BOOL missing = SLRead(cfg, SLBoost).host == SLHostMissing;
+            CHECK(missing && uninstall(SLBoost) && [SCParse(file()) isEqual:SCParse(orig)] && launchers(line()) == 0,
+                  "missing_peer_host_cleared_by_last_uninstall: '%s' -> '%s'", o.UTF8String, shown());
+        }
+        // The other project still installed: it becomes host (here, a launcher of ours from elsewhere, gone).
+        reset(@"-a \"/gone/poe2-mac-gamepad/launch.sh\" %command%");
+        fakeInstall(SLController, YES);
+        fakeInstall(SLBoost, YES);
+        CHECK(SLRead(cfg, SLBoost).host == SLHostMissing && uninstall(SLBoost) && [line() isEqual:hosted(@"-a <L> %command%", SLController)] &&
+              SLRead(cfg, SLController).host == SLHostSelf, "missing_peer_host_cleared_by_last_uninstall: the other installed becomes host: %s", shown());
+        CHECK(uninstall(SLController) && [line() isEqual:@"-a %command%"], "missing_peer_host_cleared_by_last_uninstall: then its uninstall restores: %s", shown());
+        // Mine gone with the other installed: handed over, the record with it.
+        reset(@"-a %command%");
+        install(SLBoost);
+        install(SLController);
+        [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLBoost) error:NULL];
+        CHECK(SLRead(cfg, SLBoost).host == SLHostMissing && uninstall(SLBoost) && [line() isEqual:hosted(@"-a <L> %command%", SLController)] &&
+              [previous(SLController) isEqual:@"-a %command%"], "missing_peer_host_cleared_by_last_uninstall: my launch.sh gone, the other installed: handed over: %s", shown());
+        CHECK(uninstall(SLController) && [line() isEqual:@"-a %command%"], "missing_peer_host_cleared_by_last_uninstall: then the original comes back");
 
         // An older install's launcher, still on disk (the old folder name): replaced in place, its settings returned.
         NSString *oldLauncher = [home stringByAppendingPathComponent:@"old/poe2-mac-gamepad/launch.sh"];

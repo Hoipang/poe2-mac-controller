@@ -18,6 +18,7 @@ typedef NS_ENUM(NSInteger, PCInstallResult) {
 @property(nonatomic) SLHost host;                      // whose launcher Steam's launch option holds
 @property(nonatomic) BOOL peerInstalled, peerTooOld;   // PoE2 Mac Boost: installed / installed but too old (see SLGate)
 @property(nonatomic, readonly) BOOL launcherSet;       // the launch option loads this tool: its launcher or boost's
+@property(nonatomic) BOOL settingsPending;             // 0.1.2's settings still on the launch option (Install moves them)
 @property(nonatomic, copy) NSString *gamePath, *gameCheck, *lastSession;
 @property(nonatomic, copy) NSArray<NSString *> *layoutOverrides;  // layouts chosen in Steam that replace ours
 @property(nonatomic, readonly) BOOL ready;  // everything set: start the game from Steam
