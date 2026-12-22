@@ -8,7 +8,7 @@
 // to the player, building the controller UI, telling the server. No game code or file is modified (code pages cannot
 // be written under the hardened runtime; the breakpoints are CPU registers and the vtable is data).
 //
-// Kill switch: set POE2_CONTROLLER_DISABLE=1 in the environment.
+// Kill switch: turn off "Controller support" in the app's Settings window (settings.json).
 #import <AppKit/AppKit.h>
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -28,6 +28,7 @@
 #include "xdev.h"
 #include "panel.h"
 #import "options.h"
+#import "settings.h"
 #import "triggers.h"
 #import "stats.h"
 #import "pads.h"
@@ -213,8 +214,9 @@ static void __attribute__((constructor)) boot(void) {
     log_open();
     pg_log("poe2-mac-controller %s loaded", VERSION);
     diag_start();
-    const char *off = getenv("POE2_CONTROLLER_DISABLE");
-    if (off && *off && strcmp(off, "0")) { pg_log("disabled by POE2_CONTROLLER_DISABLE"); return; }
+    const pc_settings_t settings = pc_settings_read(pc_settings_path());
+    if (!settings.enabled) { pg_log("controller off (Settings)"); return; }
+    options_set_menu_icon(settings.menu_icon);
 
     image_t im;
     targets_t t;
@@ -239,12 +241,12 @@ static void __attribute__((constructor)) boot(void) {
     int nbp = 2;
     // Rumble: a third breakpoint at the player tick creates the haptics object the Mac build never creates.
     void *(*game_new)(size_t) = (void *(*)(size_t))dlsym(RTLD_MAIN_ONLY, "_Znwm");  // the game's own operator new
-    // Rumble is on unless POE2_CONTROLLER_RUMBLE=0; the trigger probe is opt-in. (The crashes on 2026-12-17 were the world
+    // Rumble is on unless turned off in Settings; the trigger probe is opt-in. (The crashes on 2026-12-17 were the world
     // panel bug below, not rumble: same backtrace, opening the inventory.)
-    const char *rv = getenv("POE2_CONTROLLER_RUMBLE"), *pv = getenv("POE2_CONTROLLER_TRIGGER_PROBE");
-    bool want_rumble = !(rv && !strcmp(rv, "0")), want_probe = pv && *pv && strcmp(pv, "0");
+    const char *pv = getenv("POE2_CONTROLLER_TRIGGER_PROBE");
+    bool want_rumble = settings.rumble, want_probe = pv && *pv && strcmp(pv, "0");
     if (want_rumble) start_clips(&t, slide);
-    if (!want_rumble) pg_log("rumble off (POE2_CONTROLLER_RUMBLE=0)");
+    if (!want_rumble) pg_log("rumble off (Settings)");
     else if (!t.haptics) pg_log("rumble unavailable: %s (controllers work without it)", t.haptics_error);
     else if (!haptics_init(game_new, t.pad_guard + slide, t.pad_obj + slide, *(const uint32_t *)(t.player_tick + slide)))
         pg_log("rumble unavailable: game allocator or player tick not as expected");
@@ -256,10 +258,9 @@ static void __attribute__((constructor)) boot(void) {
         bp_trig = nbp; bp[nbp] = t.trigger_call + slide; fn[nbp++] = gate_trigger; probe = true;
     }
     // area panel fix (a game bug controller mode reaches: opening the inventory crashed on a pointer the constructor
-    // never sets). On by default; POE2_CONTROLLER_PANEL_FIX=0 turns it off.
-    const char *fv = getenv("POE2_CONTROLLER_PANEL_FIX");
+    // never sets). On by default; turned off in Settings.
     bool panel = false;
-    if (fv && !strcmp(fv, "0")) pg_log("area panel fix off (POE2_CONTROLLER_PANEL_FIX=0)");
+    if (!settings.panel_fix) pg_log("area panel fix off (Settings)");
     else if (!t.panel_bp) pg_log("area panel fix unavailable: %s", t.panel_error);
     else if (nbp >= HWBP_MAX) pg_log("area panel fix unavailable: no breakpoint left");
     else { bp[nbp] = t.panel_bp + slide; fn[nbp++] = gate_panel; panel = true; }

@@ -66,11 +66,9 @@ static void give_icon(uint8_t *list, uint64_t entry, int mode) {
     if (img.handle) release_image(img.handle);
 }
 
-static bool icon_wanted(void) {  // on unless POE2_CONTROLLER_MENU_ICON=0
-    static int wanted = -1;
-    if (wanted < 0) { const char *v = getenv("POE2_CONTROLLER_MENU_ICON"); wanted = !(v && !strcmp(v, "0")); }
-    return wanted;
-}
+static bool icon_on = true;  // the "Input-method icon" setting; on unless boot turns it off
+void options_set_menu_icon(bool on) { icon_on = on; }
+static bool icon_wanted(void) { return icon_on; }
 
 // Adds the "Controller" entry, with the game's own label and icon for mode 2, right after the list's WASD entry.
 static void append_controller(uint8_t *list, uint64_t type_fn) {

@@ -6,8 +6,8 @@ GEN      := build/gen
 ARCH     := -arch arm64 -mmacosx-version-min=13.0
 CFLAGS   := -O2 -g -Wall -Wextra -Werror $(ARCH) -I$(GEN) -Isrc
 MIGSRC   := $(GEN)/mach_excServer.c $(GEN)/mach_excUser.c
-LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src/backend.c src/gates.c src/haptics.c src/options.c src/triggers.c src/stats.c src/panel.c src/hwbp.c src/diag.m
-LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h src/diag.h src/steam_input.h
+LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src/backend.c src/gates.c src/haptics.c src/options.c src/settings.m src/triggers.c src/stats.c src/panel.c src/hwbp.c src/diag.m
+LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h src/diag.h src/steam_input.h src/settings.h
 FRAMEWORKS := -framework Foundation -framework AppKit -framework CoreGraphics
 
 .PHONY: all app dmg test verify smoke launcher-test sigs clean install
@@ -79,6 +79,9 @@ build/test/test_steam_input: tests/test_steam_input.c src/steam_input.c src/stea
 steam_input/manifest.vdf: tools/gen_steam_input.py
 	python3 -I tools/gen_steam_input.py steam_input
 
+build/test/test_settings: tests/test_settings.m src/settings.m src/settings.h | build/test
+	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -Isrc -o $@ tests/test_settings.m src/settings.m -framework Foundation
+
 build/test/test_gates: tests/test_gates.c src/gates.c src/gates.h src/log.h | build/test
 	clang $(CFLAGS) -o $@ tests/test_gates.c src/gates.c
 	codesign -f -s - -o runtime --entitlements tests/game-entitlements.plist $@
@@ -109,9 +112,10 @@ smoke: build/libpoe2controller.dylib build/test/host_com.GGG.PathOfExile2 build/
 	    build/test/host_com.GGG.PathOfExile2 | grep -q "now: /usr/lib/libz.1.dylib$$" && echo "  ok   only its own DYLD_INSERT_LIBRARIES entry removed"
 	@grep -q "not installing, the game runs unchanged" build/test/home/Library/Logs/poe2-mac-controller.log && echo "  ok   no game code: logs it, installs nothing, host runs"
 
-test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config build/test/test_shared_launch steam_input/manifest.vdf verify smoke launcher-test
+test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/test/test_gates build/test/test_haptics build/test/test_options build/test/test_triggers build/test/test_steam_input build/test/test_xdev build/test/test_game_data build/test/test_steam_config build/test/test_shared_launch build/test/test_settings steam_input/manifest.vdf verify smoke launcher-test
 	build/test/test_steam_config
 	build/test/test_shared_launch
+	build/test/test_settings
 	build/test/test_backend
 	build/test/test_xdev
 	build/test/test_game_data

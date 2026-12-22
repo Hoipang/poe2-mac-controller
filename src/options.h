@@ -26,3 +26,6 @@ typedef struct {
 
 // Slid addresses; slots: the slot-174 cell of each dropdown vtable.
 bool options_install(const options_fns_t *fns, const uint64_t *slots, int nslots);
+
+// Whether the "Controller" item gets its icon (default on); call before options_install.
+void options_set_menu_icon(bool on);

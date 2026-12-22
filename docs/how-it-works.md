@@ -126,16 +126,13 @@ tools/              gen_sigs.py, verify.c, gen_steam_input.py, analysis helpers
 
 ## Settings
 
-Settings go after `launch.sh` in the game's Steam launch option, for example
-`"…/launch.sh" POE2_CONTROLLER_RUMBLE=0 %command%`:
+Controller support, rumble, the area panel fix and the controller icon on the "Controller" input method item are set
+in the app's Settings window (0.1.3). They are stored in
+`~/Library/Application Support/poe2-mac-controller/settings.json` (`enabled`, `rumble`, `panel_fix`, `menu_icon`;
+each on unless it is the JSON value `false`) and read when the game starts. The launch option itself is just
+`"…/launch.sh" %command%`.
 
-| Setting | |
-|---|---|
-| `POE2_CONTROLLER_DISABLE=1` | the library does nothing (the game runs stock) |
-| `POE2_CONTROLLER_RUMBLE=0` | no rumble |
-| `POE2_CONTROLLER_PANEL_FIX=0` | no area panel fix |
-| `POE2_CONTROLLER_MENU_ICON=0` | no controller icon on the "Controller" input method item |
-| `POE2_CONTROLLER_TRIGGER_PROBE=1` | log the game's adaptive-trigger requests |
+`POE2_CONTROLLER_TRIGGER_PROBE=1` (log the game's adaptive-trigger requests) stays an environment variable.
 
 Why a launcher: on macOS, Steam doesn't take `NAME=value` in front of the command (it tries to run `NAME=value` as the
 program: "OS Error 260"), and `%command%` is the game's `.app` bundle. `scripts/launch.sh` starts the bundle the normal

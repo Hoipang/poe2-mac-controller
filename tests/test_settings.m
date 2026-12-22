@@ -1,0 +1,59 @@
+// settings.json reading: defaults, one key at a time, and bad input.
+#import <Foundation/Foundation.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "settings.h"
+
+static int failures;
+#define CHECK(c) do { if (!(c)) { printf("  FAIL %s:%d %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
+
+static pc_settings_t read_text(NSString *text) {
+    NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:@"pc-settings-test.json"];
+    [text writeToFile:p atomically:NO encoding:NSUTF8StringEncoding error:nil];
+    return pc_settings_read(p.fileSystemRepresentation);
+}
+static bool all_true(pc_settings_t s) { return s.enabled && s.rumble && s.panel_fix && s.menu_icon; }
+
+static void settings_missing_file_defaults(void) {
+    CHECK(all_true(pc_settings_read("/nonexistent/dir/settings.json")));
+    CHECK(all_true(pc_settings_read(NULL)));
+    printf("  ok   settings_missing_file_defaults\n");
+}
+static void settings_reads_each_key(void) {
+    pc_settings_t s = read_text(@"{\"rumble\":false}");
+    CHECK(!s.rumble && s.enabled && s.panel_fix && s.menu_icon);
+    s = read_text(@"{\"enabled\":false}");
+    CHECK(!s.enabled && s.rumble && s.panel_fix && s.menu_icon);
+    s = read_text(@"{\"panel_fix\":false}");
+    CHECK(!s.panel_fix && s.enabled && s.rumble && s.menu_icon);
+    s = read_text(@"{\"menu_icon\":false,\"extra\":1}");
+    CHECK(!s.menu_icon && s.enabled && s.rumble && s.panel_fix);
+    s = read_text(@"{\"rumble\":true,\"enabled\":true}");
+    CHECK(all_true(s));
+    printf("  ok   settings_reads_each_key\n");
+}
+static void settings_bad_json_defaults(void) {
+    CHECK(all_true(read_text(@"{")));
+    CHECK(all_true(read_text(@"[]")));
+    CHECK(all_true(read_text(@"")));
+    CHECK(all_true(read_text(@"{\"rumble\":\"no\",\"enabled\":0}")));
+    CHECK(all_true(read_text(@"{\"rumble\":null,\"panel_fix\":[false],\"menu_icon\":{}}")));
+    printf("  ok   settings_bad_json_defaults\n");
+}
+static void settings_path_from_home(void) {
+    setenv("HOME", "/tmp/h", 1);
+    CHECK(!strcmp(pc_settings_path(), "/tmp/h/Library/Application Support/poe2-mac-controller/settings.json"));
+    unsetenv("HOME");
+    CHECK(pc_settings_path() == NULL);
+    printf("  ok   settings_path_from_home\n");
+}
+
+int main(void) {
+    @autoreleasepool {
+        settings_missing_file_defaults();
+        settings_reads_each_key();
+        settings_bad_json_defaults();
+        settings_path_from_home();
+    }
+    return failures ? 1 : 0;
+}
