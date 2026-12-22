@@ -26,7 +26,7 @@ int main(void) {
         NSString *dir = [root stringByAppendingPathComponent:@"userdata/12345/config"], *cfg = [dir stringByAppendingPathComponent:@"localconfig.vdf"];
         NSString *state = [root stringByAppendingPathComponent:@"state.json"];
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
-        setenv("POE2_CONTROLLER_STEAM_DIR", root.fileSystemRepresentation, 1);
+        setenv("POE2_STEAM_DIR", root.fileSystemRepresentation, 1);
         NSString *launcher = @"/Users/x/Library/Application Support/poe2-mac-controller/launch.sh";
 
         // The escaping in the file: the user's own options with a quoted path.
@@ -44,7 +44,7 @@ int main(void) {
         NSString *after = [NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL];
         CHECK([after containsString:@"\"-novid\""] && [after containsString:@"\"someone\""] && [after containsString:@"1765000000"],
               "other games' and other settings unchanged");
-        CHECK([NSFileManager.defaultManager fileExistsAtPath:[cfg stringByAppendingString:@".poe2-mac-controller.bak"]], "backup made");
+        CHECK([NSFileManager.defaultManager fileExistsAtPath:[cfg stringByAppendingString:@".poe2-mac.bak"]], "backup made");
         CHECK(SCSet(cfg, launcher, state, &why) && [SCLaunchOptions(cfg) componentsSeparatedByString:@"launch.sh"].count == 2,
               "set twice: the launcher appears once");
         CHECK(SCRestore(cfg, state, &why), "restore (%s)", why.UTF8String ?: "");

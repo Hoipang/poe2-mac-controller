@@ -60,8 +60,8 @@ build/test/test_options: tests/test_options.c src/options.c src/options.h | buil
 build/test/test_triggers: tests/test_triggers.c src/triggers.c src/triggers.h | build/test
 	clang $(CFLAGS) -o $@ tests/test_triggers.c src/triggers.c
 
-build/test/test_steam_config: tests/test_steam_config.m app/SteamConfig.m app/SteamConfig.h | build/test
-	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -Iapp -o $@ tests/test_steam_config.m app/SteamConfig.m -framework AppKit
+build/test/test_steam_config: tests/test_steam_config.m app/SteamConfig.m app/SteamConfig.h app/SteamVDF.m app/SteamVDF.h | build/test
+	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -Iapp -o $@ tests/test_steam_config.m app/SteamConfig.m app/SteamVDF.m -framework AppKit
 
 build/test/test_game_data: tests/test_game_data.c src/xdev.c src/xdev.h src/bundles.c src/bundles.h | build/test
 	clang $(CFLAGS) -o $@ tests/test_game_data.c src/xdev.c src/bundles.c
@@ -112,8 +112,8 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 # The app (the download): the library, launcher, layouts and checker inside; it installs them and sets Steam up.
 VERSION := 0.1.2
 APP := build/PoE2 Mac Controller.app
-APP_SRC := app/main.m app/Installer.m app/SteamConfig.m
-build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h | build
+APP_SRC := app/main.m app/Installer.m app/SteamConfig.m app/SteamVDF.m
+build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h app/SteamVDF.h | build
 	clang $(ARCH) -O2 -Wall -Wextra -Werror -fobjc-arc -o $@ $(APP_SRC) -framework AppKit
 # The app icon, every size macOS uses, from the logo.
 build/AppIcon.icns: assets/logo.png

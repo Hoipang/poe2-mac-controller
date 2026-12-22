@@ -2,7 +2,7 @@
 //   Launch Options   "<launcher>" %command%   (anything else already there is kept around it)
 //   Steam Input      on for this game (UseSteamControllerConfig = 2)
 // Steam reads that file when it starts and writes it when it quits, so it is changed only while Steam is closed.
-// Before writing, the file is backed up next to it (localconfig.vdf.poe2-mac-controller.bak), and the edited text is
+// Before writing, the file is backed up next to it (localconfig.vdf.poe2-mac.bak), and the edited text is
 // parsed again and compared with the original, key by key, so nothing else can change. The previous values go to a
 // state file, for uninstall.
 #import <Foundation/Foundation.h>
