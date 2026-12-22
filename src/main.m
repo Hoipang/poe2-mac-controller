@@ -291,17 +291,15 @@ static void __attribute__((constructor)) boot(void) {
         [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
             (void)timer;
             watch_mode();
-            if (++ticks % 50 == 0) hwbp_reapply();  // threads that started while installing
+            ++ticks;
+            // No periodic re-arming and no toggling of the rumble breakpoint here. Both walked every thread with
+            // task_threads + thread_set_state, which stops each thread in turn. While an area loads the game runs
+            // 1,500+ short-lived worker threads; stopping them mid-exit or inside the game's allocator deadlocked the
+            // client (its watchdog then aborts). New threads already get the breakpoints from task_set_state in
+            // hwbp_install, and the player tick handler does nothing once the haptics object exists, so the rumble
+            // breakpoint simply stays armed (one exception per frame on the main thread, like the support gate).
             static unsigned logged_installs;
             if (haptics_installs() != logged_installs) { logged_installs = haptics_installs(); pg_log("rumble: haptics object created (%u)", logged_installs); }
-            // The rumble breakpoint is only needed until the haptics object exists: off while it does, back on if the
-            // game deletes it (leaving the area, logging out), so the player tick runs untouched almost all the time.
-            static bool tick_armed = true;
-            if (bp_tick >= 0 && tick_armed == haptics_alive()) {
-                tick_armed = !tick_armed;
-                hwbp_enable(bp_tick, tick_armed);
-                pg_log("rumble: player tick breakpoint %s", tick_armed ? "on (waiting for the haptics object)" : "off (haptics object in place)");
-            }
             if (ticks == 100 || ticks == 300 || ticks % 600 == 0) status(ticks / 10);
             static int trig_logged;
             trigger_req_t req[8];
