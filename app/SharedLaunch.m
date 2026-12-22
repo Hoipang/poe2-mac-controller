@@ -35,6 +35,7 @@ static NSInteger protocolOf(SLProject p) {  // the peer file's number; 0 if none
     return [sc scanInteger:&n] && sc.atEnd && n > 0 ? n : 0;
 }
 static BOOL installed(SLProject p) { return protocolOf(p) >= 1 && exists(SLLibrary(p)); }
+static BOOL canHost(SLProject p) { return installed(p) && exists(SLLauncher(p)); }
 
 NSString *SLGate(SLProject me) {
     SLProject peer = Peer(me);
@@ -72,15 +73,18 @@ static SLHost hostOf(NSString *line, SLProject me) {
     return SLHostNone;  // an older install's launcher, still on disk: replaced like none
 }
 
-// Each launcher of ours without its settings (collected into `settings`), pointing at `launcher` (nil: unchanged).
+// Each launcher of ours without its settings (collected into `settings`). With `launcher`, the first becomes it, in
+// place, and any others go.
 static NSString *rewrite(NSString *line, NSString *launcher, NSMutableDictionary *settings) {
     NSMutableString *out = [line mutableCopy];
-    for (NSTextCheckingResult *m in ours(line).reverseObjectEnumerator) {
+    NSArray<NSTextCheckingResult *> *all = ours(line);
+    for (NSTextCheckingResult *m in all.reverseObjectEnumerator) {
         NSString *set = [line substringWithRange:[m rangeAtIndex:2]];
         for (NSString *tok in [set componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]) {
             NSRange eq = [tok rangeOfString:@"="];
             if (eq.location != NSNotFound) settings[[tok substringToIndex:eq.location]] = [tok substringFromIndex:eq.location + 1];
         }
+        if (launcher && m != all.firstObject) { [out deleteCharactersInRange:m.range]; continue; }
         [out replaceCharactersInRange:m.range withString:[NSString stringWithFormat:@"\"%@\"%@",
             launcher ?: [line substringWithRange:[m rangeAtIndex:1]], [line substringWithRange:[m rangeAtIndex:3]]]];
     }
@@ -89,8 +93,10 @@ static NSString *rewrite(NSString *line, NSString *launcher, NSMutableDictionary
 static NSString *withoutOurs(NSString *line) {
     return trim([OurLauncher() stringByReplacingMatchesInString:line ?: @"" options:0 range:NSMakeRange(0, line.length) withTemplate:@""]);
 }
-// The launcher immediately before %command%, everything else in place; with no %command%, "<launcher>" %command% <line>.
+// A launcher of ours already there becomes this one, in place. Else it goes immediately before %command%, everything
+// else in place; with no %command%, "<launcher>" %command% <line>.
 static NSString *withLauncher(NSString *line, NSString *launcher) {
+    if (ours(line).count) return trim(rewrite(line, launcher, nil));
     NSString *prev = withoutOurs(line), *l = [NSString stringWithFormat:@"\"%@\" %%command%%", launcher];
     NSRange cmd = [prev rangeOfString:@"%command%"];
     if (cmd.location != NSNotFound) return [prev stringByReplacingCharactersInRange:cmd withString:l];
@@ -121,13 +127,14 @@ static BOOL steamOpen(NSString **why) {
     return YES;
 }
 
-// The line from before either project, kept once: an earlier record (in either folder) wins, and ends up in mine.
+// The line from before either project, kept once: an earlier record (in either folder) wins, and is copied into mine
+// (the peer's copy goes once the line is mine, so a failed write loses nothing).
 static BOOL savePrevious(SLProject me, NSString *line, NSString **why) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *mine = PreviousFile(me), *theirs = PreviousFile(Peer(me));
     if (exists(mine)) return YES;
     [fm createDirectoryAtPath:SLFolder(me) withIntermediateDirectories:YES attributes:nil error:NULL];
-    if (exists(theirs) && [fm moveItemAtPath:theirs toPath:mine error:NULL]) return YES;
+    if (exists(theirs) && [fm copyItemAtPath:theirs toPath:mine error:NULL]) return YES;
     NSString *kept = withoutOurs(line);
     BOOL none = !kept.length || [kept isEqual:@"%command%"];  // only %command% left: the same as none
     NSData *d = [NSJSONSerialization dataWithJSONObject:@{@"launch_options": none ? NSNull.null : kept} options:0 error:NULL];
@@ -145,7 +152,8 @@ BOOL SLInstall(NSString *configPath, SLProject me, NSDictionary<NSString *, NSSt
     NSMutableDictionary *found = [NSMutableDictionary dictionary];
     NSString *next = rewrite(line, nil, found);  // settings off, launchers where they are
     SLHost host = hostOf(line, me);
-    if (host != SLHostSelf && host != SLHostPeer) {
+    BOOL becomeHost = host != SLHostSelf && host != SLHostPeer;
+    if (becomeHost) {
         if (!savePrevious(me, line, why)) return NO;
         next = withLauncher(line, SLLauncher(me));
     }
@@ -153,15 +161,16 @@ BOOL SLInstall(NSString *configPath, SLProject me, NSDictionary<NSString *, NSSt
         SVPut(tree, SVLaunchPath(), SVEscape(next));
         if (!SVSave(configPath, before, tree, @[SVLaunchPath()], why)) return NO;
     }
+    if (becomeHost) [NSFileManager.defaultManager removeItemAtPath:PreviousFile(Peer(me)) error:NULL];  // only the host keeps one
     if (settings) *settings = found;
     return YES;
 }
 
 BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why) {
-    if (steamOpen(why)) return NO;
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *mine = PreviousFile(me);
     if (!configPath) { [fm removeItemAtPath:mine error:NULL]; return YES; }  // no Steam account: nothing there to undo
+    if (steamOpen(why)) return NO;
     NSMutableArray *tree = SVLoad(configPath, NULL);
     if (!tree) { if (why) *why = @"can't read Steam's settings safely"; return NO; }
     NSArray *before = SCParse(SCWrite(tree));
@@ -169,7 +178,7 @@ BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why) {
     SLProject peer = Peer(me);
     // My launcher, even with its launch.sh already gone: hand over or restore rather than leave a dead launcher.
     if ([hostPath(line) isEqual:SLLauncher(me)]) {
-        BOOL handOver = installed(peer);
+        BOOL handOver = canHost(peer);
         if (handOver) {
             SVPut(tree, SVLaunchPath(), SVEscape(rewrite(line, SLLauncher(peer), nil)));
         } else {
@@ -180,12 +189,11 @@ BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why) {
             else SVRemove(tree, SVLaunchPath());
         }
         if (!SVSave(configPath, before, tree, @[SVLaunchPath()], why)) return NO;
-        if (handOver && exists(mine)) {
-            [fm removeItemAtPath:PreviousFile(peer) error:NULL];
-            if (![fm moveItemAtPath:mine toPath:PreviousFile(peer) error:NULL]) {
-                if (why) *why = @"can't hand the saved launch options over"; return NO;
-            }
-        }
+        if (handOver && exists(mine)) [fm removeItemAtPath:PreviousFile(peer) error:NULL];
+    }
+    // The record stays with the projects: to the peer, if it has none (also after a hand-over that stopped short).
+    if (exists(mine) && canHost(peer) && !exists(PreviousFile(peer)) && ![fm moveItemAtPath:mine toPath:PreviousFile(peer) error:NULL]) {
+        if (why) *why = @"can't hand the saved launch options over"; return NO;
     }
     [fm removeItemAtPath:mine error:NULL];
     return YES;

@@ -76,6 +76,7 @@ static BOOL uninstall(SLProject p) {
     NSString *why = nil;
     BOOL ok = SLUninstall(cfg, p, &why);
     if (!ok) printf("       uninstall %s: %s\n", SLName(p).UTF8String, why.UTF8String ?: "");
+    if (ok && exists(previousFile(p))) { printf("       uninstall %s: launch-previous.json left behind\n", SLName(p).UTF8String); ok = NO; }
     removeFiles(p);  // the caller's job
     checkOthers();
     return ok;
@@ -85,12 +86,13 @@ static NSUInteger launchers(NSString *l) {
     NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:@"\"[^\"]*poe2-mac-(?:controller|gamepad|boost)[^\"]*/launch\\.sh\"" options:0 error:NULL];
     return l ? [re numberOfMatchesInString:l options:0 range:NSMakeRange(0, l.length)] : 0;
 }
-// After a step: exactly one launcher of ours, and it is an installed project's.
+// After a step: exactly one launcher of ours, an installed project's, and the record of the original line in its folder only.
 static BOOL oneInstalledHost(void) {
     NSString *l = line();
     if (launchers(l) != 1) return NO;
     for (SLProject p = SLController; p <= SLBoost; p++)
-        if (exists(SLLibrary(p)) && [l containsString:quoted(p)]) return YES;
+        if (exists(SLLibrary(p)) && [l containsString:quoted(p)])
+            return exists(previousFile(p)) && !exists(previousFile(p == SLController ? SLBoost : SLController));
     return NO;
 }
 
@@ -105,7 +107,6 @@ static const char *sequence(NSString *original, SLProject a, SLProject b, SLProj
     if (!uninstall(firstOut) || !oneInstalledHost() || (each && !each())) return "first uninstall";
     if (!uninstall(lastOut) || (each && !each())) return "last uninstall";
     if (![SCParse(file()) isEqual:SCParse(before)]) return "last uninstall: not the original";
-    if (exists(SLFolder(a)) || exists(SLFolder(b))) return "files left";
     return NULL;
 }
 
@@ -244,6 +245,42 @@ int main(void) {
         CHECK(SLRead(cfg, SLController).host == SLHostMissing && uninstall(SLController) && [line() isEqual:@"-a %command%"],
               "uninstall with its own launch.sh gone: the line is restored, not left pointing at nothing: %s", shown());
 
+        // In place: a launcher of ours already on the line (an older install's, or one whose launch.sh is gone) becomes mine
+        // where it stands, even away from %command%.
+        reset([NSString stringWithFormat:@"\"%@\" -a %%command%%", oldLauncher]);
+        CHECK(install(SLController) && [line() isEqual:hosted(@"<L> -a %command%", SLController)] && [previous(SLController) isEqual:@"-a %command%"],
+              "an older install's launcher before other options: replaced in place: %s", shown());
+        reset(@"\"/gone/poe2-mac-boost/launch.sh\" -a %command%");
+        CHECK(install(SLController) && [line() isEqual:hosted(@"<L> -a %command%", SLController)], "a missing launcher: replaced in place: %s", shown());
+
+        // A hand-over that stopped short (the record still in the old host's folder): uninstalling again moves it on.
+        reset(@"-a %command%");
+        install(SLController);
+        install(SLBoost);
+        setLine(hosted(@"-a <L> %command%", SLBoost));  // the line was handed over, the record wasn't
+        CHECK(uninstall(SLController) && [previous(SLBoost) isEqual:@"-a %command%"], "an unfinished hand-over: the record moves to the new host");
+        CHECK(uninstall(SLBoost) && [line() isEqual:@"-a %command%"], "an unfinished hand-over: the last uninstall still restores");
+
+        // Becoming host fails to write: the peer's record is still there, and a retry finishes the job.
+        reset(@"-a %command%");
+        install(SLController);
+        [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLController) error:NULL];
+        fakeInstall(SLBoost, YES);
+        [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0555} ofItemAtPath:dir error:NULL];
+        BOOL failed = !SLInstall(cfg, SLBoost, NULL, &why);
+        [NSFileManager.defaultManager setAttributes:@{NSFilePosixPermissions: @0755} ofItemAtPath:dir error:NULL];
+        CHECK(failed && [previous(SLController) isEqual:@"-a %command%"] && [line() isEqual:hosted(@"-a <L> %command%", SLController)],
+              "a failed write keeps the peer's record (%s)", why.UTF8String ?: "");
+        CHECK(install(SLBoost) && [previous(SLBoost) isEqual:@"-a %command%"] && !exists(previousFile(SLController)) &&
+              [line() isEqual:hosted(@"-a <L> %command%", SLBoost)], "the retry: host, with the record, in its folder only");
+
+        // A peer with its peer file and library but no launch.sh can't host: the last uninstall restores.
+        reset(@"-a %command%");
+        install(SLController);
+        fakeInstall(SLBoost, YES);
+        [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLBoost) error:NULL];
+        CHECK(uninstall(SLController) && [line() isEqual:@"-a %command%"] && !exists(previousFile(SLBoost)), "a peer without launch.sh: restored, not handed over");
+
         // steam_open_writes_nothing
         reset(@"-novid %command%");
         fakeInstall(SLBoost, YES);
@@ -264,6 +301,9 @@ int main(void) {
         CHECK(!bad && steps == 5, "foreign_options_survive_every_step%s%s", bad ? ": " : "", bad ?: "");
 
         CHECK(SLUninstall(nil, SLBoost, &why), "no Steam account: uninstall has nothing to do in Steam");
+        setenv("POE2_TEST_STEAM_RUNNING", "1", 1);
+        CHECK(SLUninstall(nil, SLBoost, &why), "no Steam account, Steam open: still nothing to do");
+        unsetenv("POE2_TEST_STEAM_RUNNING");
 
         // other_games_untouched
         CHECK(operations > 50 && othersChanged == 0, "other_games_untouched: %d operations, %d changed other settings", operations, othersChanged);

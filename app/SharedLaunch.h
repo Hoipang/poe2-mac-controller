@@ -24,12 +24,15 @@ BOOL SLWritePeerFile(SLProject me, NSString **why);   // <folder>/peer = "1\n"
 // library without one (an install from before these rules). host: whose launcher the line holds.
 SLState SLRead(NSString *configPath, SLProject me);
 NSString *SLGate(SLProject me);      // nil, or "Update <peer> to <version> or later first, then install <me>."
-// Steam closed. Self/peer host: no change. None/Missing: me becomes host; first time, the line as it was (ours
-// removed; nil if empty or only %command%) is saved to <my folder>/launch-previous.json {"launch_options": …}.
+// Steam closed. Self/peer host: no change. None/Missing: me becomes host (a launcher of ours already on the line is
+// replaced in place; else mine goes before %command%); first time, the line as it was (ours removed; nil if empty or
+// only %command%) is saved to <my folder>/launch-previous.json {"launch_options": …}, or the peer's record is taken
+// over (removed from its folder only once the line is written).
 // POE2_[A-Z_]+=value tokens right after any of our launchers are removed and returned in *settings (name → value).
 BOOL SLInstall(NSString *configPath, SLProject me, NSDictionary<NSString *, NSString *> **settings, NSString **why);
-// Steam closed. Me host + peer installed: peer's launcher replaces mine in place, launch-previous.json moves to the
-// peer's folder. Me host, no peer: line restored from launch-previous.json (key removed when it was nil; with no
-// record, the line without ours). "Me host" includes my launcher whose launch.sh is already gone. Peer host, none or
-// another missing launcher: Steam untouched. Always deletes my launch-previous.json afterwards. No Steam account: YES.
+// Steam closed. Me host + peer installed (with its launch.sh): peer's launcher replaces mine in place,
+// launch-previous.json moves to the peer's folder (also on a later call, if it was left behind). Me host, no peer:
+// line restored from launch-previous.json (key removed when it was nil; with no record, the line without ours).
+// "Me host" includes my launcher whose launch.sh is already gone. Peer host, none or another missing launcher: Steam
+// untouched. Always deletes my launch-previous.json afterwards. No Steam account: YES, even with Steam open.
 BOOL SLUninstall(NSString *configPath, SLProject me, NSString **why);
