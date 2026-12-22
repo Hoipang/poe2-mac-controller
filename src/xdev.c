@@ -281,13 +281,22 @@ static const env_t *envelope(const uint8_t *row) {
 }
 
 // ---------- Devices (one per controller id) ----------
+// Each controller keeps every effect the game has started and not stopped (a boss fight starts several rumble loops
+// at once and stops them in any order); the motors play the strongest of them. A loop the game has neither restarted
+// nor updated for LOOP_IDLE seconds is dropped, so a stop the game never sends cannot leave the controller rumbling.
+enum { FX_MAX = 8 };
+#define LOOP_IDLE 8.0
 typedef struct {
-    const uint8_t *row;  // running effect, NULL when idle
+    const uint8_t *row;
     const env_t *env;
-    double start;
-    long last;           // last frame sent
+    double start, touched;
     float level, left, right;
-    bool stop_now;       // send 0, 0 on the next frame
+} fx_t;
+typedef struct {
+    fx_t fx[FX_MAX];
+    int n;
+    const uint8_t *cur;  // effect on the motors, NULL when idle
+    long last;           // its last frame sent
 } xdev_t;
 static xdev_t dev[PAD_MAX];
 static uint64_t sent_to[PAD_MAX];
@@ -295,11 +304,21 @@ static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
 
 static float finite_or(float v, float fallback) { return isfinite(v) ? v : fallback; }
 
-static void scales(xdev_t *d, float intensity, float pan) {
-    float level = finite_or(intensity * rd_f32(d->row + ROW_STRENGTH), 0), p = clampf(finite_or(fabsf(pan), 0), 0, 1);
-    d->level = level;
-    d->left = clampf((1 + p) * level, 0, 1);
-    d->right = clampf((1 - p) * level, 0, 1);
+static void scales(fx_t *f, float intensity, float pan) {
+    float level = finite_or(intensity * rd_f32(f->row + ROW_STRENGTH), 0), p = clampf(finite_or(fabsf(pan), 0), 0, 1);
+    f->level = level;
+    f->left = clampf((1 + p) * level, 0, 1);
+    f->right = clampf((1 - p) * level, 0, 1);
+}
+static fx_t *find(xdev_t *d, const uint8_t *row) {
+    for (int i = 0; i < d->n; i++) if (d->fx[i].row == row) return &d->fx[i];
+    return NULL;
+}
+static void drop(xdev_t *d, int i) { d->fx[i] = d->fx[--d->n]; }
+// True if a outranks b: higher priority, then stronger.
+static bool outranks(const fx_t *a, const fx_t *b) {
+    const int32_t pa = rd_i32(a->row + ROW_PRIORITY), pb = rd_i32(b->row + ROW_PRIORITY);
+    return pa != pb ? pa > pb : a->level > b->level;
 }
 
 void xd_play(uint32_t pad, const uint8_t *row, float intensity, float pan) {
@@ -307,19 +326,21 @@ void xd_play(uint32_t pad, const uint8_t *row, float intensity, float pan) {
     const env_t *env = envelope(row);  // outside the device lock: may build the envelope
     os_unfair_lock_lock(&lock);
     xdev_t *d = &dev[pad - 1];
-    if (d->row) {
-        int32_t cur = rd_i32(d->row + ROW_PRIORITY), new = rd_i32(row + ROW_PRIORITY);
-        if (cur > new || (cur == new && finite_or(intensity * rd_f32(row + ROW_STRENGTH), 0) < d->level)) { os_unfair_lock_unlock(&lock); return; }
-    }
-    if (d->row == row) {  // the running effect again: restart it (its scales stay)
-        d->last = 0;
-        d->start = now();
+    const double t = now();
+    fx_t *f = find(d, row);
+    if (f) {  // the same effect again: restart it (its scales stay)
+        f->start = f->touched = t;
+        if (d->cur == row) d->last = -1;
     } else {
-        d->row = row;
-        d->env = env;
-        scales(d, intensity, pan);
-        d->last = 0;
-        d->start = now();
+        if (d->n == FX_MAX) {  // full: the weakest goes
+            int w = 0;
+            for (int i = 1; i < d->n; i++) if (outranks(&d->fx[w], &d->fx[i])) w = i;
+            if (d->cur == d->fx[w].row) d->cur = NULL;
+            drop(d, w);
+        }
+        f = &d->fx[d->n++];
+        *f = (fx_t){.row = row, .env = env, .start = t, .touched = t};
+        scales(f, intensity, pan);
     }
     os_unfair_lock_unlock(&lock);
 }
@@ -327,17 +348,16 @@ void xd_play(uint32_t pad, const uint8_t *row, float intensity, float pan) {
 void xd_update(uint32_t pad, const uint8_t *row, float intensity, float pan) {
     if (pad < 1 || pad > PAD_MAX) return;
     os_unfair_lock_lock(&lock);
-    if (dev[pad - 1].row && dev[pad - 1].row == row) scales(&dev[pad - 1], intensity, pan);
+    fx_t *f = find(&dev[pad - 1], row);
+    if (f) { scales(f, intensity, pan); f->touched = now(); }
     os_unfair_lock_unlock(&lock);
 }
-
-static void stop_locked(xdev_t *d) { d->row = NULL; d->env = NULL; d->stop_now = true; }
 
 void xd_stop(uint32_t pad, const uint8_t *row) {
     if (pad < 1 || pad > PAD_MAX) return;
     os_unfair_lock_lock(&lock);
     xdev_t *d = &dev[pad - 1];
-    if (d->row && (!row || row == d->row)) stop_locked(d);
+    for (int i = d->n - 1; i >= 0; i--) if (!row || d->fx[i].row == row) drop(d, i);
     os_unfair_lock_unlock(&lock);
 }
 
@@ -345,29 +365,40 @@ void xd_stop_category(uint32_t pad, int32_t category) {
     if (pad < 1 || pad > PAD_MAX) return;
     os_unfair_lock_lock(&lock);
     xdev_t *d = &dev[pad - 1];
-    if (d->row && rd_i32(d->row + ROW_CATEGORY) == category) stop_locked(d);
+    for (int i = d->n - 1; i >= 0; i--) if (rd_i32(d->fx[i].row + ROW_CATEGORY) == category) drop(d, i);
     os_unfair_lock_unlock(&lock);
 }
 
 void xd_frame(void) {
-    double t = now();
+    const double t = now();
     for (uint32_t id = 1; id <= PAD_MAX; id++) {
         uint64_t h = pads_steam_handle(id);
         uint16_t l = 0, r = 0;
         bool send = false;
         os_unfair_lock_lock(&lock);
         xdev_t *d = &dev[id - 1];
-        if (d->stop_now) { d->stop_now = false; send = true; }
-        if (d->row) {
-            long idx = d->env ? (long)((t - d->start) * d->env->hz) : 0;
-            if (!d->env || idx >= d->env->frames) {
-                if (d->env && d->env->frames && d->row[ROW_LOOP]) { idx = 0; d->start = t; }
-                else { stop_locked(d); d->stop_now = false; send = true; idx = -1; }
+        fx_t *top = NULL;
+        long top_idx = 0;
+        for (int i = d->n - 1; i >= 0; i--) {  // finished, idle loops out; the strongest of the rest plays
+            fx_t *f = &d->fx[i];
+            long idx = f->env ? (long)((t - f->start) * f->env->hz) : 0;
+            const bool loop = f->row[ROW_LOOP] && f->env && f->env->frames;
+            if (loop && t - f->touched > LOOP_IDLE) { drop(d, i); continue; }
+            if (!f->env || idx >= f->env->frames) {
+                if (!loop) { drop(d, i); continue; }
+                f->start += (double)(idx / f->env->frames) * f->env->frames / f->env->hz;
+                idx %= f->env->frames;
             }
-            if (idx >= 0 && idx != d->last) {
-                l = (uint16_t)(int)(d->env->l[idx] * d->left);
-                r = (uint16_t)(int)(d->env->r[idx] * d->right);
-                d->last = idx;
+            if (!top || outranks(f, top)) { top = f; top_idx = idx; }
+        }
+        if (!top) {
+            if (d->cur) { d->cur = NULL; send = true; }  // motors off
+        } else {
+            if (top->row != d->cur) { d->cur = top->row; d->last = -1; }
+            if (top_idx != d->last) {
+                l = (uint16_t)(int)(top->env->l[top_idx] * top->left);
+                r = (uint16_t)(int)(top->env->r[top_idx] * top->right);
+                d->last = top_idx;
                 send = true;
             }
         }
