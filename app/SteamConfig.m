@@ -8,39 +8,6 @@ static NSString *const kApp = @"2694490";
 static NSString *const kOn = @"2";
 static NSArray *InputPath(void) { return @[@"UserLocalConfigStore", @"apps", kApp, @"UseSteamControllerConfig"]; }
 
-// ---------- The launch options ----------
-
-static NSRegularExpression *OurLauncher(void) {  // any poe2-mac-controller launcher, with the settings after it
-    static NSRegularExpression *re;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        re = [NSRegularExpression regularExpressionWithPattern:@"\"[^\"]*poe2-mac-(?:controller|gamepad)[^\"]*/launch\\.sh\"(?:\\s+POE2_[A-Z_]+=\\S*)*\\s*"
-                                                       options:0 error:NULL];
-    });
-    return re;
-}
-static BOOL hasOurs(NSString *s) { return s.length && [OurLauncher() firstMatchInString:s options:0 range:NSMakeRange(0, s.length)] != nil; }
-
-NSString *SCWithLauncher(NSString *previous, NSString *launcher) {
-    NSString *prev = [previous ?: @"" stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSTextCheckingResult *m = [OurLauncher() firstMatchInString:prev options:0 range:NSMakeRange(0, prev.length)];
-    NSMutableArray *settings = [NSMutableArray array];
-    if (m) {
-        NSString *ours = [prev substringWithRange:m.range];
-        NSRegularExpression *set = [NSRegularExpression regularExpressionWithPattern:@"POE2_[A-Z_]+=\\S*" options:0 error:NULL];
-        for (NSTextCheckingResult *r in [set matchesInString:ours options:0 range:NSMakeRange(0, ours.length)])
-            [settings addObject:[ours substringWithRange:r.range]];
-    }
-    NSString *prefix = [NSString stringWithFormat:@"\"%@\"%@%@", launcher, settings.count ? @" " : @"", [settings componentsJoinedByString:@" "]];
-    prev = [[OurLauncher() stringByReplacingMatchesInString:prev options:0 range:NSMakeRange(0, prev.length) withTemplate:@""]
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSRange cmd = [prev rangeOfString:@"%command%"];
-    if (cmd.location != NSNotFound)
-        return [prev stringByReplacingCharactersInRange:cmd withString:[prefix stringByAppendingString:@" %command%"]];
-    return [[NSString stringWithFormat:@"%@ %%command%% %@", prefix, prev]
-        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-}
-
 // ---------- Files ----------
 
 NSString *SCConfigPath(void) { return SVConfigPath(); }
@@ -146,64 +113,49 @@ BOOL SCClearLayoutOverrides(NSString *configPath, NSString **why) {
     return YES;
 }
 
-SCState SCRead(NSString *configPath, NSString *launcher) {
+SCState SCRead(NSString *configPath) {
     SCState s = {0};
     NSMutableArray *tree = configPath ? SVLoad(configPath, NULL) : nil;
     if (!tree) return s;
     s.found = YES;
-    id lo = SVGet(tree, SVLaunchPath()), si = SVGet(tree, InputPath());
-    NSString *text = [lo isKindOfClass:[NSString class]] ? SVUnescape(lo) : @"";
-    s.launcherSet = [text containsString:[NSString stringWithFormat:@"\"%@\"", launcher]];
-    s.otherInstall = !s.launcherSet && hasOurs(text);
-    s.steamInputOn = [si isEqual:kOn];
+    s.steamInputOn = [SVGet(tree, InputPath()) isEqual:kOn];
     return s;
 }
 
-NSString *SCLaunchOptions(NSString *configPath) {
-    id lo = configPath ? SVGet(SVLoad(configPath, NULL) ?: @[], SVLaunchPath()) : nil;
-    return [lo isKindOfClass:[NSString class]] ? SVUnescape(lo) : nil;
+static NSDictionary *readState(NSString *stateFile) {
+    NSData *d = [NSData dataWithContentsOfFile:stateFile];
+    id state = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+    return [state isKindOfClass:[NSDictionary class]] ? state : nil;
 }
 
-BOOL SCSet(NSString *configPath, NSString *launcher, NSString *stateFile, NSString **why) {
+BOOL SCSetInput(NSString *configPath, NSString *stateFile, NSString **why) {
     if (SCSteamRunning()) { if (why) *why = @"Steam is open"; return NO; }
     NSMutableArray *tree = configPath ? SVLoad(configPath, NULL) : nil;
     if (!tree) { if (why) *why = configPath ? @"can't read Steam's settings safely" : @"no Steam account found (start Steam once)"; return NO; }
-    NSArray *before = SCParse(SCWrite(tree));
-    id lo = SVGet(tree, SVLaunchPath()), si = SVGet(tree, InputPath());
-    NSString *prev = [lo isKindOfClass:[NSString class]] ? SVUnescape(lo) : nil;
-    if (![NSFileManager.defaultManager fileExistsAtPath:stateFile]) {  // first install: remember what was there
-        NSString *kept = prev ? [[OurLauncher() stringByReplacingMatchesInString:prev options:0 range:NSMakeRange(0, prev.length) withTemplate:@""]
-                                 stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] : nil;
-        BOOL none = !kept.length || [kept isEqual:@"%command%"];  // only %command% left: the same as none
-        NSDictionary *state = @{@"launch_options": none ? NSNull.null : kept,
-                                @"steam_input": [si isKindOfClass:[NSString class]] ? si : NSNull.null};
+    id si = SVGet(tree, InputPath());
+    if (!readState(stateFile)[@"steam_input"]) {  // first install: remember what was there
+        NSDictionary *state = @{@"steam_input": [si isKindOfClass:[NSString class]] ? si : NSNull.null};
         [NSFileManager.defaultManager createDirectoryAtPath:stateFile.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
         if (![[NSJSONSerialization dataWithJSONObject:state options:0 error:NULL] writeToFile:stateFile atomically:YES]) {
             if (why) *why = @"can't save the current settings for uninstall"; return NO;
         }
     }
-    SVPut(tree, SVLaunchPath(), SVEscape(SCWithLauncher(prev, launcher)));
+    if ([si isEqual:kOn]) return YES;
+    NSArray *before = SCParse(SCWrite(tree));
     SVPut(tree, InputPath(), kOn);
-    return SVSave(configPath, before, tree, @[SVLaunchPath(), InputPath()], why);
+    return SVSave(configPath, before, tree, @[InputPath()], why);
 }
 
-BOOL SCRestore(NSString *configPath, NSString *stateFile, NSString **why) {
+BOOL SCRestoreInput(NSString *configPath, NSString *stateFile, NSString **why) {
+    NSDictionary *state = readState(stateFile);
+    if (!configPath || !state[@"steam_input"]) return YES;  // nothing recorded: nothing to put back
     if (SCSteamRunning()) { if (why) *why = @"Steam is open"; return NO; }
-    NSMutableArray *tree = configPath ? SVLoad(configPath, NULL) : nil;
+    NSMutableArray *tree = SVLoad(configPath, NULL);
     if (!tree) { if (why) *why = @"can't read Steam's settings safely"; return NO; }
     NSArray *before = SCParse(SCWrite(tree));
-    NSDictionary *state = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:stateFile] ?: [NSData data] options:0 error:NULL];
-    if (![state isKindOfClass:[NSDictionary class]]) state = @{};
-    id lo = SVGet(tree, SVLaunchPath());
-    if ([lo isKindOfClass:[NSString class]] && hasOurs(SVUnescape(lo))) {
-        id prev = state[@"launch_options"];
-        if ([prev isKindOfClass:[NSString class]] && [prev length] && ![prev isEqual:@"%command%"]) SVPut(tree, SVLaunchPath(), SVEscape(prev));
-        else SVRemove(tree, SVLaunchPath());
-    }
-    if (state[@"steam_input"]) {
-        id prev = state[@"steam_input"];
-        if ([prev isKindOfClass:[NSString class]]) SVPut(tree, InputPath(), prev);
-        else SVRemove(tree, InputPath());
-    }
-    return SVSave(configPath, before, tree, @[SVLaunchPath(), InputPath()], why);
+    id prev = state[@"steam_input"];
+    if ([prev isKindOfClass:[NSString class]]) SVPut(tree, InputPath(), prev);
+    else SVRemove(tree, InputPath());
+    if ([SCParse(SCWrite(tree)) isEqual:before]) return YES;
+    return SVSave(configPath, before, tree, @[InputPath()], why);
 }

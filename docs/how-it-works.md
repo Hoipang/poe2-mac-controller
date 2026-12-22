@@ -91,8 +91,13 @@ needs a review of the reference addresses in `tools/gen_sigs.py`.
 - **test_haptics:** the rumble devices driven with the game's call sequences, and the haptics object created through a
   real hardware breakpoint.
 - **test_xdev:** the Windows haptics device copy: envelopes, priority, loops, direction, stops, missing clips.
-- **test_steam_config:** the app's Steam settings editor on a stand-in Steam folder: set, keep the player's own options,
-  switch from an older install, restore exactly, leave unreadable files alone.
+- **test_steam_config:** the app's Steam settings editor on a stand-in Steam folder: Steam Input set and restored
+  exactly, the account in use, controller layouts chosen in Steam, unreadable files left alone.
+- **test_shared_launch:** the launch option shared with PoE2 Mac Boost: every install and uninstall order, hand-over,
+  restore, the other tools' options kept.
+- **launcher-test:** which libraries the shared launcher loads, for each combination installed.
+- **installer-test:** the app's command line on a temp home and a stand-in Steam: install, update from 0.1.2 (settings
+  moved off the launch option), settings, uninstall, hand-over to Boost.
 - **test_game_data:** the game data reader on a stand-in game folder (index, bundles, the haptics table, 4-channel
   clips), with the path hash checked against the reference tool and damaged data failing cleanly.
 - **test_steam_input:** the Steam Input backend against a stand-in Steam, including background startup.
@@ -118,8 +123,9 @@ src/gates.c         the two input-mode breakpoint handlers
 src/hwbp.c          hardware-breakpoint engine (debug registers, Mach exception server, forwarding)
 src/resolver.h      signature search, shared with tools/verify.c
 src/sigs.h          generated signatures
-app/                the app: window and command line (main.m), install (Installer.m), Steam settings (SteamConfig.m)
-scripts/launch.sh   the launcher in the Steam launch option
+app/                the app: window and command line (main.m), install (Installer.m), Steam Input and layouts
+                    (SteamConfig.m), the launch option shared with Boost (SharedLaunch.m), Settings (AppSettings.m)
+scripts/launch.sh   the launcher in the Steam launch option, shared with PoE2 Mac Boost
 steam_input/        the Steam Input action manifest and default layouts
 tools/              gen_sigs.py, verify.c, gen_steam_input.py, analysis helpers
 ```
@@ -127,10 +133,11 @@ tools/              gen_sigs.py, verify.c, gen_steam_input.py, analysis helpers
 ## Settings
 
 Controller support, rumble, the area panel fix and the controller icon on the "Controller" input method item are set
-in the app's Settings window (0.1.3). They are stored in
-`~/Library/Application Support/poe2-mac-controller/settings.json` (`enabled`, `rumble`, `panel_fix`, `menu_icon`;
-each on unless it is the JSON value `false`) and read when the game starts. The launch option itself is just
-`"…/launch.sh" %command%`.
+in the app's Settings window (**Settings…**, or ⌘,), or with `--settings` and `--set rumble=off` on the app's command
+line. They are stored in `~/Library/Application Support/poe2-mac-controller/settings.json` (`enabled`, `rumble`,
+`panel_fix`, `menu_icon`; each on unless it is the JSON value `false`) and read when the game starts. Nothing goes on
+Steam's launch option, which is just `"…/launch.sh" %command%`. Updating from 0.1.2 moves any `POE2_CONTROLLER_*=…`
+left on the launch option into `settings.json`.
 
 `POE2_CONTROLLER_TRIGGER_PROBE=1` (log the game's adaptive-trigger requests) stays an environment variable.
 
@@ -138,3 +145,13 @@ Why a launcher: on macOS, Steam doesn't take `NAME=value` in front of the comman
 program: "OS Error 260"), and `%command%` is the game's `.app` bundle. `scripts/launch.sh` starts the bundle the normal
 macOS way (`open`, as Steam does, so the game's full-screen setting applies), adds the library, passes Steam's
 variables for the game on, and waits until the game quits.
+
+### Sharing the launch option with PoE2 Mac Boost
+
+Steam has one launch option per game, and PoE2 Mac Boost needs it too.
+Both apps install the same launcher and follow the same rules (`app/SharedLaunch.m`, copied as is into both projects):
+the first one installed puts its launcher on the line; the second leaves the line alone. Each launcher loads its own
+library and the other project's, if that one is installed (its folder has a `peer` file), so it doesn't matter whose
+launcher is on the line. Uninstalling the one whose launcher is there hands the line to the other; the last one out
+puts back the launch option from before either (`launch-previous.json`). Each app refuses to install next to a
+version of the other from before these rules (controller 0.1.2 and older).

@@ -1,5 +1,5 @@
-// Steam settings (app/SteamConfig.m) on a stand-in Steam folder: set, check, keep the player's own options, switch from
-// an older install, restore exactly, and refuse files it can't read safely.
+// Steam settings (app/SteamConfig.m) on a stand-in Steam folder: Steam Input set and restored exactly, the account in
+// use, controller layouts chosen in Steam, and files it can't read safely refused. (The launch option: test_shared_launch.)
 #import <Foundation/Foundation.h>
 
 #import "SteamConfig.h"
@@ -27,46 +27,41 @@ int main(void) {
         NSString *state = [root stringByAppendingPathComponent:@"state.json"];
         [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
         setenv("POE2_STEAM_DIR", root.fileSystemRepresentation, 1);
-        NSString *launcher = @"/Users/x/Library/Application Support/poe2-mac-controller/launch.sh";
 
-        // The escaping in the file: the user's own options with a quoted path.
+        // Steam Input, with the player's own launch options (escaped quotes) left as they are.
         NSString *original = config(@"%command% --nologo \\\"-x\\\"", nil);
         [original writeToFile:cfg atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         CHECK([SCConfigPath() isEqual:cfg], "finds the account's localconfig.vdf");
-        SCState st = SCRead(cfg, launcher);
-        CHECK(st.found && !st.launcherSet && !st.steamInputOn, "before: nothing set");
+        SCState st = SCRead(cfg);
+        CHECK(st.found && !st.steamInputOn, "before: Steam Input off");
         NSString *why = nil;
-        CHECK(SCSet(cfg, launcher, state, &why), "set (%s)", why.UTF8String ?: "");
-        st = SCRead(cfg, launcher);
-        CHECK(st.launcherSet && st.steamInputOn, "after: launch option and Steam Input set");
-        NSString *want = [NSString stringWithFormat:@"\"%@\" %%command%% --nologo \"-x\"", launcher];
-        CHECK([SCLaunchOptions(cfg) isEqual:want], "the player's own options kept around %%command%%: %s", SCLaunchOptions(cfg).UTF8String);
+        CHECK(SCSetInput(cfg, state, &why), "set Steam Input (%s)", why.UTF8String ?: "");
+        CHECK(SCRead(cfg).steamInputOn, "after: Steam Input on");
         NSString *after = [NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL];
-        CHECK([after containsString:@"\"-novid\""] && [after containsString:@"\"someone\""] && [after containsString:@"1765000000"],
-              "other games' and other settings unchanged");
+        CHECK([after containsString:@"\"-novid\""] && [after containsString:@"\"someone\""] && [after containsString:@"1765000000"] &&
+              [after containsString:@"%command% --nologo \\\"-x\\\""], "launch options, other games' and other settings unchanged");
         CHECK([NSFileManager.defaultManager fileExistsAtPath:[cfg stringByAppendingString:@".poe2-mac.bak"]], "backup made");
-        CHECK(SCSet(cfg, launcher, state, &why) && [SCLaunchOptions(cfg) componentsSeparatedByString:@"launch.sh"].count == 2,
-              "set twice: the launcher appears once");
-        CHECK(SCRestore(cfg, state, &why), "restore (%s)", why.UTF8String ?: "");
+        CHECK([[NSString stringWithContentsOfFile:state encoding:NSUTF8StringEncoding error:NULL] isEqual:@"{\"steam_input\":null}"],
+              "the previous value is recorded");
+        CHECK(SCSetInput(cfg, state, &why) && [[NSString stringWithContentsOfFile:state encoding:NSUTF8StringEncoding error:NULL] isEqual:@"{\"steam_input\":null}"],
+              "set twice: the first record is kept");
+        CHECK(SCRestoreInput(cfg, state, &why), "restore (%s)", why.UTF8String ?: "");
         CHECK([SCParse([NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL]) isEqual:SCParse(original)],
               "restore gives back exactly the original settings");
 
-        // An install from before the rename, with a setting after its launcher: switched, the setting kept.
+        // Steam Input that was already on (an earlier value of 1) comes back as it was.
         [NSFileManager.defaultManager removeItemAtPath:state error:NULL];
-        [config(@"\\\"/old/poe2-mac-gamepad/launch.sh\\\" POE2_CONTROLLER_RUMBLE=0 %command%", @"2") writeToFile:cfg atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        st = SCRead(cfg, launcher);
-        CHECK(st.otherInstall && !st.launcherSet, "an older install's launcher is recognised");
-        want = [NSString stringWithFormat:@"\"%@\" POE2_CONTROLLER_RUMBLE=0 %%command%%", launcher];
-        CHECK(SCSet(cfg, launcher, state, &why) && [SCLaunchOptions(cfg) isEqual:want], "switched to this launcher, its setting kept: %s", SCLaunchOptions(cfg).UTF8String);
-        CHECK(SCRestore(cfg, state, &why) && !SCLaunchOptions(cfg) && SCRead(cfg, launcher).steamInputOn,
-              "uninstall after the switch: launch options gone, Steam Input as it was (on)");
-
-        CHECK([SCWithLauncher(nil, @"/l.sh") isEqual:@"\"/l.sh\" %command%"], "no launch options before: launcher %%command%%");
-        CHECK([SCWithLauncher(@"-nologo", @"/l.sh") isEqual:@"\"/l.sh\" %command% -nologo"], "options without %%command%%: kept after it");
+        original = config(nil, @"1");
+        [original writeToFile:cfg atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        CHECK(SCSetInput(cfg, state, &why) && SCRead(cfg).steamInputOn && SCRestoreInput(cfg, state, &why) &&
+              [SCParse([NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL]) isEqual:SCParse(original)],
+              "a value of its own is put back");
+        [NSFileManager.defaultManager removeItemAtPath:state error:NULL];
+        CHECK(SCRestoreInput(cfg, state, &why), "no record: nothing to restore");
 
         NSString *broken = @"\"UserLocalConfigStore\"\n{\n\t\"apps\"\n\t{\n";
         [broken writeToFile:cfg atomically:YES encoding:NSUTF8StringEncoding error:NULL];
-        CHECK(!SCSet(cfg, launcher, state, &why) && [[NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL] isEqual:broken],
+        CHECK(!SCSetInput(cfg, state, &why) && [[NSString stringWithContentsOfFile:cfg encoding:NSUTF8StringEncoding error:NULL] isEqual:broken],
               "a file it can't read safely is left alone (%s)", why.UTF8String ?: "");
 
         // Issue #4: an "anonymous" folder next to the real account, and loginusers.vdf without MostRecent.

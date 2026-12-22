@@ -72,9 +72,13 @@ It copies the library to `~/Library/Application Support/poe2-mac-controller` and
 Path of Exile 2 only: a launch option, and Steam Input on. It edits nothing else in Steam (it checks before
 writing) and keeps a backup. No game file is touched, so Steam's *Verify integrity of game files* never undoes it.
 
+With PoE2 Mac Boost installed too, the two share the launch option:
+either app's launcher loads both, so whichever was installed first keeps it.
+
 To set it up by hand instead:
 - *Steam → Path of Exile 2 → Properties → General → Launch Options:*
   `"/Users/<you>/Library/Application Support/poe2-mac-controller/launch.sh" %command%`
+  (or PoE2 Mac Boost's launcher, if it's already there)
 - *Steam → Path of Exile 2 → Properties → Controller:* **Enable Steam Input**
 
 </details>
@@ -91,10 +95,13 @@ To set it up by hand instead:
   layouts; picking one there replaces this tool's layout, and the controller then does nothing in game. If that
   happens, the app shows it and offers **Use This Tool's Layout**.
 - **Rumble:** follows the game's own vibration settings, in *Options → Input*.
+- **Settings:** in the app, click **Settings…** (or press ⌘,) to turn off controller support, rumble, the area panel
+  fix or the input-method icon in the options menu. Changes apply the next time the game starts.
 
 ## Uninstall
 
 Open the app and click **Uninstall**. It removes the library and puts both Steam settings back exactly as they were.
+If PoE2 Mac Boost is still installed, the launch option goes to Boost's launcher instead, so Boost keeps working.
 Then delete the app.
 
 ## Troubleshooting

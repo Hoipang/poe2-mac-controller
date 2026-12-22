@@ -73,7 +73,6 @@ static uint64_t list_append(uint8_t *d, const test_wstring_t *label, test_value_
 typedef uint64_t (*add_fn)(uint8_t *, const test_wstring_t *, test_value_t *, uint64_t, uint64_t);
 
 int main(void) {
-    unsetenv("POE2_CONTROLLER_MENU_ICON");  // the default: icon on
     printf("options\n");
     // Two "vtables" in a page that is read-only like __DATA_CONST.
     uint64_t *vt = mmap(NULL, 16384, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);

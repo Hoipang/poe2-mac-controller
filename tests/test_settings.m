@@ -8,9 +8,11 @@ static int failures;
 #define CHECK(c) do { if (!(c)) { printf("  FAIL %s:%d %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
 
 static pc_settings_t read_text(NSString *text) {
-    NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:@"pc-settings-test.json"];
+    NSString *p = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"pc-settings-test-%@.json", NSUUID.UUID.UUIDString]];
     [text writeToFile:p atomically:NO encoding:NSUTF8StringEncoding error:nil];
-    return pc_settings_read(p.fileSystemRepresentation);
+    pc_settings_t s = pc_settings_read(p.fileSystemRepresentation);
+    [NSFileManager.defaultManager removeItemAtPath:p error:nil];
+    return s;
 }
 static bool all_true(pc_settings_t s) { return s.enabled && s.rumble && s.panel_fix && s.menu_icon; }
 

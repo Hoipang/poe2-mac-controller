@@ -4,28 +4,35 @@
 #import <AppKit/AppKit.h>
 #include <sys/xattr.h>
 
+#import "AppSettings.h"
 #import "SteamConfig.h"
+#import "SteamVDF.h"
 
 static NSString *const kGameAppId = @"2694490";
 static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 
 @implementation PCStatus
+- (BOOL)launcherSet { return self.host == SLHostSelf || self.host == SLHostPeer; }
 - (BOOL)ready { return self.gameFound && self.gameSupported && self.installed && self.upToDate && self.launcherSet && self.steamInputOn && !self.layoutOverrides.count; }
 @end
 
 @implementation PCInstaller
 
-+ (NSString *)dataDir { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-controller"]; }
++ (NSString *)dataDir { return SLFolder(SLController); }
 + (NSString *)legacyDir { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-gamepad"]; }
-+ (NSString *)launcher { return [self.dataDir stringByAppendingPathComponent:@"launch.sh"]; }
-+ (NSString *)library { return [self.dataDir stringByAppendingPathComponent:@"libpoe2controller.dylib"]; }
-+ (NSString *)stateFile { return [self.dataDir stringByAppendingPathComponent:@"steam-previous.json"]; }
++ (NSString *)launcher { return SLLauncher(SLController); }
++ (NSString *)library { return SLLibrary(SLController); }
++ (NSString *)stateFile { return [self.dataDir stringByAppendingPathComponent:@"steam-previous.json"]; }  // Steam Input's previous value
++ (NSString *)launchRecord { return [self.dataDir stringByAppendingPathComponent:@"launch-previous.json"]; }  // SharedLaunch's
 + (NSString *)logPath { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/poe2-mac-controller.log"]; }
-+ (NSString *)resource:(NSString *)name { return [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:name]; }
++ (NSString *)resource:(NSString *)name {
+    NSString *dir = NSProcessInfo.processInfo.environment[@"POE2_CONTROLLER_RESOURCES"];  // tests: the app's files without the .app
+    return [(dir.length ? dir : NSBundle.mainBundle.resourcePath) stringByAppendingPathComponent:name];
+}
 
 // The game in whichever Steam library holds it (steamapps/libraryfolders.vdf), else Steam's default library.
 + (NSString *)gameApp {
-    NSString *steam = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/Steam"];
+    NSString *steam = SVSteamDir();
     NSMutableArray *roots = [NSMutableArray array];
     NSString *text = [NSString stringWithContentsOfFile:[steam stringByAppendingPathComponent:@"steamapps/libraryfolders.vdf"] encoding:NSUTF8StringEncoding error:NULL];
     NSArray *tree = text ? SCParse(text) : nil;
@@ -94,13 +101,15 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
     }
     s.installed = [NSFileManager.defaultManager fileExistsAtPath:self.library] && [NSFileManager.defaultManager isExecutableFileAtPath:self.launcher];
     s.upToDate = s.installed && [self sameFile:self.library as:[self resource:@"libpoe2controller.dylib"]] &&
-                 [self sameFile:self.launcher as:[self resource:@"launch.sh"]];
+                 [self sameFile:self.launcher as:[self resource:@"launch.sh"]] &&
+                 [NSFileManager.defaultManager fileExistsAtPath:[self.dataDir stringByAppendingPathComponent:@"peer"]];
     NSString *cfg = SCConfigPath();
-    SCState st = SCRead(cfg, self.launcher);
-    s.steamFound = st.found;
-    s.launcherSet = st.launcherSet;
-    s.otherInstall = st.otherInstall;
-    s.steamInputOn = st.steamInputOn;
+    SLState sl = SLRead(cfg, SLController);
+    s.steamFound = sl.found;
+    s.host = sl.host;
+    s.peerInstalled = sl.peerInstalled;
+    s.peerTooOld = sl.peerTooOld;
+    s.steamInputOn = SCRead(cfg).steamInputOn;
     s.layoutOverrides = SCLayoutOverrides(cfg);
     s.steamRunning = SCSteamRunning();
     s.gameRunning = [NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count > 0;
@@ -126,6 +135,8 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 + (PCInstallResult)install:(NSString **)message {
     NSFileManager *fm = NSFileManager.defaultManager;
     if (!self.gameApp) { if (message) *message = @"Path of Exile 2 isn't installed in Steam on this Mac."; return PCFailed; }
+    NSString *gate = SLGate(SLController);  // PoE2 Mac Boost from before the shared launch rules
+    if (gate) { if (message) *message = gate; return PCFailed; }
     NSError *e = nil;
     if (![fm createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:&e] ||
         ![self put:[self resource:@"libpoe2controller.dylib"] to:self.library error:&e] ||
@@ -147,9 +158,17 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
     // An install from before the rename: keep its saved original Steam settings (uninstall puts them back).
     NSString *legacyState = [self.legacyDir stringByAppendingPathComponent:@"steam-previous.json"];
     if ([fm fileExistsAtPath:legacyState] && ![fm fileExistsAtPath:self.stateFile]) [fm moveItemAtPath:legacyState toPath:self.stateFile error:NULL];
-    SCState st = SCRead(SCConfigPath(), self.launcher);
-    if (st.launcherSet && st.steamInputOn) { [self dropLegacy]; if (message) *message = @"Installed."; return PCInstalled; }
+    [self migrateState];
+    NSString *why = nil;
+    if (!SLWritePeerFile(SLController, &why)) {
+        if (message) *message = [NSString stringWithFormat:@"Couldn't copy the files: %@", why];
+        return PCFailed;
+    }
     if (SCSteamRunning()) {
+        NSString *cfg = SCConfigPath();
+        SLHost h = SLRead(cfg, SLController).host;
+        BOOL lineSet = (h == SLHostSelf || h == SLHostPeer) && ![self settingsOnLine:cfg];
+        if (lineSet && SCRead(cfg).steamInputOn) { [self dropLegacy]; if (message) *message = @"Installed."; return PCInstalled; }
         if (message) *message = @"Installed. Steam must be closed once to set the game's launch option and Steam Input.";
         return PCNeedsSteamClosed;
     }
@@ -157,8 +176,10 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 }
 
 + (BOOL)applySteamSettings:(NSString **)message {
-    NSString *why = nil;
-    if (!SCSet(SCConfigPath(), self.launcher, self.stateFile, &why)) {
+    NSString *cfg = SCConfigPath(), *why = nil;
+    NSDictionary<NSString *, NSString *> *found = nil;
+    [self migrateState];
+    if (!SLInstall(cfg, SLController, &found, &why) || ![self keepSettings:found why:&why] || !SCSetInput(cfg, self.stateFile, &why)) {
         if (message) *message = [NSString stringWithFormat:@"Couldn't set Steam's settings: %@.", why];
         return NO;
     }
@@ -168,7 +189,40 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
 }
 
 + (void)dropLegacy {  // the old folder goes once Steam points to the new launcher
-    if (SCRead(SCConfigPath(), self.launcher).launcherSet) [NSFileManager.defaultManager removeItemAtPath:self.legacyDir error:NULL];
+    SLHost h = SLRead(SCConfigPath(), SLController).host;
+    if (h == SLHostSelf || h == SLHostPeer) [NSFileManager.defaultManager removeItemAtPath:self.legacyDir error:NULL];
+}
+
+// 0.1.2 kept the launch option from before it in steam-previous.json, next to Steam Input's. It now lives in
+// launch-previous.json (SharedLaunch), which moves with whichever project's launcher is on the line.
++ (void)migrateState {
+    NSData *d = [NSData dataWithContentsOfFile:self.stateFile];
+    NSDictionary *state = d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL] : nil;
+    if (![state isKindOfClass:[NSDictionary class]] || !state[@"launch_options"]) return;
+    if (![NSFileManager.defaultManager fileExistsAtPath:self.launchRecord] &&
+        ![[NSJSONSerialization dataWithJSONObject:@{@"launch_options": state[@"launch_options"]} options:0 error:NULL] writeToFile:self.launchRecord atomically:YES])
+        return;  // left as it was: tried again next time
+    NSMutableDictionary *rest = [state mutableCopy];
+    [rest removeObjectForKey:@"launch_options"];
+    [[NSJSONSerialization dataWithJSONObject:rest options:0 error:NULL] writeToFile:self.stateFile atomically:YES];
+}
+
+// Settings 0.1.2 took from the launch option (POE2_CONTROLLER_*=value after its launcher), as it read them.
++ (BOOL)keepSettings:(NSDictionary<NSString *, NSString *> *)found why:(NSString **)why {
+    NSMutableDictionary *v = [PCSettingsRead() mutableCopy];
+    BOOL any = NO;
+    NSString *off = found[@"POE2_CONTROLLER_DISABLE"];
+    if (off.length && ![off isEqual:@"0"]) { v[@"enabled"] = @NO; any = YES; }
+    NSDictionary *zeroIsOff = @{@"POE2_CONTROLLER_RUMBLE": @"rumble", @"POE2_CONTROLLER_PANEL_FIX": @"panel_fix", @"POE2_CONTROLLER_MENU_ICON": @"menu_icon"};
+    for (NSString *name in zeroIsOff) if ([found[name] isEqual:@"0"]) { v[zeroIsOff[name]] = @NO; any = YES; }
+    return !any || PCSettingsWrite(v, why);
+}
+
+// Settings left after a launcher of ours on the line (from 0.1.2): Install moves them to settings.json.
++ (BOOL)settingsOnLine:(NSString *)cfg {
+    id lo = cfg ? SVGet(SVLoad(cfg, NULL) ?: @[], SVLaunchPath()) : nil;
+    NSString *line = [lo isKindOfClass:[NSString class]] ? SVUnescape(lo) : @"";
+    return [line rangeOfString:@"/launch\\.sh\"\\s+POE2_[A-Z_]+=" options:NSRegularExpressionSearch].location != NSNotFound;
 }
 
 + (BOOL)useOurLayout:(NSString **)message {
@@ -186,16 +240,20 @@ static NSString *const kGameBundleId = @"com.GGG.PathOfExile2";
     if ([NSRunningApplication runningApplicationsWithBundleIdentifier:kGameBundleId].count) {
         if (message) *message = @"Quit Path of Exile 2 first."; return NO;
     }
-    NSString *cfg = SCConfigPath();
-    SCState st = SCRead(cfg, self.launcher);
-    if (st.launcherSet || st.otherInstall || [NSFileManager.defaultManager fileExistsAtPath:self.stateFile]) {
-        if (SCSteamRunning()) { if (message) *message = @"Steam must be closed to put its settings back."; return NO; }
-        NSString *why = nil;
-        if (!SCRestore(cfg, self.stateFile, &why)) { if (message) *message = [NSString stringWithFormat:@"Couldn't restore Steam's settings: %@.", why]; return NO; }
+    [self migrateState];
+    NSString *cfg = SCConfigPath(), *why = nil;
+    SLState st = SLRead(cfg, SLController);
+    BOOL handOver = st.host == SLHostSelf && st.peerInstalled;
+    if (!SLUninstall(cfg, SLController, &why) || !SCRestoreInput(cfg, self.stateFile, &why)) {
+        if (message) *message = [why isEqual:@"Steam is open"] ? @"Steam must be closed to put its settings back."
+                                                               : [NSString stringWithFormat:@"Couldn't restore Steam's settings: %@.", why];
+        return NO;
     }
-    [NSFileManager.defaultManager removeItemAtPath:self.dataDir error:NULL];
+    [NSFileManager.defaultManager removeItemAtPath:self.dataDir error:NULL];  // settings.json included
     [NSFileManager.defaultManager removeItemAtPath:self.legacyDir error:NULL];
-    if (message) *message = @"Uninstalled. Steam's settings for the game are back to what they were.";
+    if (message) *message = handOver ? [NSString stringWithFormat:@"Uninstalled. The game's launch option is now %@'s; Steam Input is back to what it was.", SLName(SLBoost)]
+                                     : st.host == SLHostPeer ? [NSString stringWithFormat:@"Uninstalled. %@ stays set up in Steam; Steam Input is back to what it was.", SLName(SLBoost)]
+                                     : @"Uninstalled. Steam's settings for the game are back to what they were.";
     return YES;
 }
 

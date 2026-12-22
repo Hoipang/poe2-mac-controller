@@ -1,7 +1,9 @@
 // PoE2 Mac Controller: a window to install, check and uninstall, and the same from the command line:
-//   "PoE2 Mac Controller.app/Contents/MacOS/PoE2 Mac Controller" --install | --status | --uninstall
+//   "PoE2 Mac Controller.app/Contents/MacOS/PoE2 Mac Controller" --install | --status | --uninstall | --settings |
+//   --set <setting>=on|off
 #import <AppKit/AppKit.h>
 
+#import "AppSettings.h"
 #import "Installer.h"
 
 // ---------- Command line ----------
@@ -13,7 +15,10 @@ static void printStatus(PCStatus *s) {
     print_line([NSString stringWithFormat:@"%@ Path of Exile 2 %@", mark(s.gameFound), s.gameFound ? s.gamePath : @"not found"]);
     if (s.gameFound) print_line([NSString stringWithFormat:@"%@ game version %@ (%@)", mark(s.gameSupported), s.gameSupported ? @"supported" : @"NOT supported yet", s.gameCheck ?: @""]);
     print_line([NSString stringWithFormat:@"%@ installed%@", mark(s.installed && s.upToDate), !s.installed ? @": no" : s.upToDate ? @"" : @": older version (install again)"]);
-    print_line([NSString stringWithFormat:@"%@ Steam launch option%@", mark(s.launcherSet), s.launcherSet ? @"" : s.otherInstall ? @": points to another install" : @": not set"]);
+    NSString *host = s.host == SLHostSelf ? @"" : s.host == SLHostPeer ? [NSString stringWithFormat:@": %@'s (loads both)", SLName(SLBoost)]
+                   : s.host == SLHostMissing ? @": points to a launcher that's gone (install again to repair)" : @": not set";
+    print_line([NSString stringWithFormat:@"%@ Steam launch option%@", mark(s.launcherSet), host]);
+    if (s.peerTooOld) print_line([NSString stringWithFormat:@"%@ %@", mark(NO), SLGate(SLController)]);
     print_line([NSString stringWithFormat:@"%@ Steam Input for the game", mark(s.steamInputOn)]);
     print_line([NSString stringWithFormat:@"%@ Steam controller layout%@", mark(!s.layoutOverrides.count),
                 s.layoutOverrides.count ? [@": Steam has its own layout saved for the game, which replaces this tool's ("
@@ -21,9 +26,28 @@ static void printStatus(PCStatus *s) {
     if (s.lastSession.length) print_line([@"\nlast session:\n" stringByAppendingString:s.lastSession]);
 }
 
-static int commandLine(NSString *cmd) {
+static int setSetting(NSString *arg) {  // name=on|off
+    NSArray *kv = [arg componentsSeparatedByString:@"="];
+    if (kv.count != 2 || ![PCSettingKeys() containsObject:kv[0]] || !([kv[1] isEqual:@"on"] || [kv[1] isEqual:@"off"])) {
+        print_line([NSString stringWithFormat:@"usage: --set <%@>=on|off", [PCSettingKeys() componentsJoinedByString:@"|"]]);
+        return 64;
+    }
+    NSMutableDictionary *v = [PCSettingsRead() mutableCopy];
+    v[kv[0]] = @([kv[1] isEqual:@"on"]);
+    NSString *why = nil;
+    if (!PCSettingsWrite(v, &why)) { print_line([NSString stringWithFormat:@"Couldn't save the settings: %@", why]); return 1; }
+    return 0;
+}
+
+static int commandLine(NSString *cmd, NSString *arg) {
     NSString *msg = nil;
     if ([cmd isEqual:@"--status"]) { printStatus([PCInstaller status]); return 0; }
+    if ([cmd isEqual:@"--settings"]) {
+        NSDictionary *v = PCSettingsRead();
+        for (NSString *k in PCSettingKeys()) print_line([NSString stringWithFormat:@"%@ %@", k, [v[k] boolValue] ? @"on" : @"off"]);
+        return 0;
+    }
+    if ([cmd isEqual:@"--set"]) return setSetting(arg ?: @"");
     if ([cmd isEqual:@"--use-our-layout"]) { BOOL ok = [PCInstaller useOurLayout:&msg]; print_line(msg); return ok ? 0 : 1; }
     if ([cmd isEqual:@"--uninstall"]) { BOOL ok = [PCInstaller uninstall:&msg]; print_line(msg); return ok ? 0 : 1; }
     if ([cmd isEqual:@"--install"]) {
@@ -33,7 +57,7 @@ static int commandLine(NSString *cmd) {
         if (r != PCFailed) { print_line(@""); printStatus([PCInstaller status]); }
         return r == PCInstalled ? 0 : r == PCNeedsSteamClosed ? 2 : 1;
     }
-    print_line(@"usage: PoE2 Mac Controller [--install | --status | --use-our-layout | --uninstall]");
+    print_line(@"usage: PoE2 Mac Controller [--install | --status | --use-our-layout | --uninstall | --settings | --set <setting>=on|off]");
     return 64;
 }
 
@@ -44,11 +68,8 @@ static int commandLine(NSString *cmd) {
 @property NSStackView *rows;
 @property NSTextField *message;
 @property NSButton *installButton, *uninstallButton, *layoutButton;
+@property PCSettingsWindow *settings;
 @end
-
-// The palette of the icon: its tile's charcoal and the controller's gold.
-static NSColor *Gold(void) { return [NSColor colorWithSRGBRed:0.886 green:0.745 blue:0.416 alpha:1]; }
-static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 blue:0.161 alpha:1]; }
 
 @implementation AppDelegate
 
@@ -62,7 +83,7 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
 - (NSView *)row:(BOOL)ok text:(NSString *)text {
     NSImageView *icon = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:ok ? @"checkmark.circle.fill" : @"circle"
                                                                 accessibilityDescription:ok ? @"done" : @"not done"]];
-    icon.contentTintColor = ok ? Gold() : NSColor.tertiaryLabelColor;
+    icon.contentTintColor = ok ? PCGold() : NSColor.tertiaryLabelColor;
     NSStackView *r = [NSStackView stackViewWithViews:@[icon, [self label:text size:13 bold:NO]]];
     r.alignment = NSLayoutAttributeFirstBaseline;
     return r;
@@ -77,7 +98,10 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
                                                                           : @"This game version isn't supported yet: wait for an update of this app"]];
     [self.rows addArrangedSubview:[self row:s.installed && s.upToDate text:!s.installed ? @"Not installed" : s.upToDate ? @"Installed" : @"An older version is installed"]];
     [self.rows addArrangedSubview:[self row:s.launcherSet && s.steamInputOn
-                                       text:s.launcherSet && s.steamInputOn ? @"Steam is set up (launch option, Steam Input)" : @"Steam isn't set up yet"]];
+                                       text:!(s.launcherSet && s.steamInputOn) ? @"Steam isn't set up yet"
+                                          : s.host == SLHostPeer ? [NSString stringWithFormat:@"Steam is set up (%@'s launch option loads both, Steam Input)", SLName(SLBoost)]
+                                          : @"Steam is set up (launch option, Steam Input)"]];
+    if (s.peerTooOld) [self.rows addArrangedSubview:[self row:NO text:SLGate(SLController)]];
     if (s.layoutOverrides.count) {
         [self.rows addArrangedSubview:[self row:NO text:[NSString stringWithFormat:
             @"Steam has its own layout saved for Path of Exile 2, which replaces this tool's layout (%@). "
@@ -87,7 +111,7 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     }
     self.installButton.title = s.installed && !s.upToDate ? @"Update" : s.ready ? @"Reinstall" : @"Install";
     self.installButton.enabled = s.gameFound;
-    self.uninstallButton.enabled = s.installed || s.launcherSet || s.otherInstall;
+    self.uninstallButton.enabled = s.installed || s.host == SLHostSelf || s.host == SLHostMissing;
     if (!self.message.stringValue.length || s.ready)
         self.message.stringValue = s.ready ? @"Ready. Start Path of Exile 2 from Steam and press a button on the controller."
                                  : s.layoutOverrides.count && s.launcherSet && s.steamInputOn
@@ -158,6 +182,12 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     [self refresh];
 }
 
+- (void)showSettings:(id)sender {
+    (void)sender;
+    if (!self.settings) self.settings = [PCSettingsWindow new];
+    [self.settings show];
+}
+
 - (void)showLog:(id)sender {
     (void)sender;
     NSURL *log = [NSURL fileURLWithPath:PCInstaller.logPath];
@@ -179,6 +209,8 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     NSMenuItem *item = [NSMenuItem new];
     item.submenu = appMenu;
     [bar addItem:item];
+    [appMenu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target = self;
+    [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Quit PoE2 Mac Controller" action:@selector(terminate:) keyEquivalent:@"q"];
     NSApp.mainMenu = bar;
 
@@ -192,7 +224,7 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     self.window.titlebarAppearsTransparent = YES;
     self.window.movableByWindowBackground = YES;
     self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    self.window.backgroundColor = Tile();
+    self.window.backgroundColor = PCTile();
 
     NSImageView *logo = [NSImageView imageViewWithImage:NSApp.applicationIconImage];
     [logo.widthAnchor constraintEqualToConstant:112].active = YES;
@@ -205,12 +237,14 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     self.rows.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.rows.alignment = NSLayoutAttributeLeading;
     self.rows.spacing = 8;
+    NSButton *settings = [NSButton buttonWithTitle:@"Settings…" target:self action:@selector(showSettings:)];
+    settings.controlSize = NSControlSizeSmall;
     self.message = [self label:@"" size:12 bold:NO];
     self.message.alignment = NSTextAlignmentCenter;
     self.message.textColor = NSColor.secondaryLabelColor;
     self.installButton = [NSButton buttonWithTitle:@"Install" target:self action:@selector(install:)];
     self.installButton.keyEquivalent = @"\r";
-    self.installButton.bezelColor = Gold();
+    self.installButton.bezelColor = PCGold();
     self.installButton.controlSize = NSControlSizeLarge;
     [self.installButton.widthAnchor constraintEqualToConstant:220].active = YES;
     self.uninstallButton = [self link:@"Uninstall" action:@selector(uninstall:)];
@@ -223,7 +257,7 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     note.textColor = NSColor.tertiaryLabelColor;
     note.alignment = NSTextAlignmentCenter;
 
-    NSStackView *all = [NSStackView stackViewWithViews:@[logo, title, sub, self.rows, self.message, self.installButton, links, note]];
+    NSStackView *all = [NSStackView stackViewWithViews:@[logo, title, sub, self.rows, settings, self.message, self.installButton, links, note]];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeCenterX;
     all.spacing = 14;
@@ -231,7 +265,8 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
     [all setCustomSpacing:10 afterView:logo];
     [all setCustomSpacing:4 afterView:title];
     [all setCustomSpacing:24 afterView:sub];
-    [all setCustomSpacing:20 afterView:self.rows];
+    [all setCustomSpacing:12 afterView:self.rows];
+    [all setCustomSpacing:20 afterView:settings];
     [all setCustomSpacing:8 afterView:self.installButton];
     [all setCustomSpacing:18 afterView:links];
     all.translatesAutoresizingMaskIntoConstraints = NO;
@@ -257,7 +292,7 @@ static NSColor *Tile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if (argc > 1 && argv[1][0] == '-' && argv[1][1] == '-') return commandLine(@(argv[1]));
+        if (argc > 1 && argv[1][0] == '-' && argv[1][1] == '-') return commandLine(@(argv[1]), argc > 2 ? @(argv[2]) : nil);
         NSApplication *app = NSApplication.sharedApplication;
         AppDelegate *d = [AppDelegate new];
         app.delegate = d;
