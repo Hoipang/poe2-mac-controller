@@ -9,11 +9,9 @@ fail=0
 check() {  # name, expected, actual
     if [[ $2 == $3 ]]; then print "  ok   $1"; else print "  FAIL $1\n       want: $2\n       got:  $3"; fail=1; fi
 }
-setup() {  # which of: controller boost (libs present), peers: which have a peer file
+setup() {  # name: a base folder with the script copied into both project folders
     base=$tmp/$1; mkdir -p $base
-    for p in poe2-mac-controller:libpoe2controller poe2-mac-boost:libpoe2boost; do
-        d=$base/${p%%:*}; mkdir -p $d; cp $root/scripts/launch.sh $d/launch.sh
-    done
+    for d in poe2-mac-controller poe2-mac-boost; do mkdir -p $base/$d; cp $root/scripts/launch.sh $base/$d/launch.sh; done
 }
 dib() { "$@" | sed -n 's/^DYLD_INSERT_LIBRARIES=//p'; }
 C=poe2-mac-controller B=poe2-mac-boost
@@ -37,4 +35,20 @@ check "peer without peer file is left out (from boost)" "$base/$B/libpoe2boost.d
 check "leading NAME=value is not exported" "POE2_X=(unset)" "$($base/$B/launch.sh POE2_X=1 $host | grep '^POE2_X=')"
 out=$($base/$B/launch.sh /nonexistent/game 2>&1); rc=$?
 check "missing game: message and status 1" "poe2-mac: game not found: /nonexistent/game 1" "$out $rc"
+
+setup "with space"; cp $dummy $base/$C/libpoe2controller.dylib; cp $dummy $base/$B/libpoe2boost.dylib
+print 1 > $base/$C/peer; print 1 > $base/$B/peer
+check "base folder with a space" "$base/$C/libpoe2controller.dylib:$base/$B/libpoe2boost.dylib" "$(dib "$base/$B/launch.sh" $host)"
+
+check "extra arguments are passed on" "ARGS=-x|two words" "$("$base/$C/launch.sh" $host -x "two words" | grep '^ARGS=')"
+
+setup e; cp $dummy $base/$C/libpoe2controller.dylib; print 1 > $base/$B/peer
+check "peer file but no peer library: own only" "$base/$C/libpoe2controller.dylib" "$(dib $base/$C/launch.sh $host)"
+
+setup f; cp $dummy $base/$B/libpoe2boost.dylib; print 1 > $base/$B/peer
+check "own library missing, peer installed: peer only" "$base/$B/libpoe2boost.dylib" "$(dib $base/$C/launch.sh $host)"
+
+setup g
+out=$($base/$C/launch.sh $host 2>&1 >/dev/null)
+check "no library: warns, still starts" "poe2-mac: no library found next to $base/$C/launch.sh|DYLD_INSERT_LIBRARIES=(unset)" "$out|$($base/$C/launch.sh $host 2>/dev/null | grep '^DYLD')"
 exit $fail

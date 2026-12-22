@@ -13,9 +13,10 @@ here=${0:A:h} base=${0:A:h:h} libs=()
 for entry in poe2-mac-controller/libpoe2controller.dylib poe2-mac-boost/libpoe2boost.dylib; do
     dir=$base/${entry%%/*} lib=$base/$entry
     [[ -f $lib ]] || continue
-    [[ $dir == $here || -f $dir/peer ]] && libs+=$lib
+    [[ $dir == "$here" || -f $dir/peer ]] && libs+=$lib
 done
 lib=${(j.:.)libs}
+[[ -n $lib ]] || print -u2 "poe2-mac: no library found next to ${0:A}"
 while [[ ${1:-} == [A-Za-z_]*=* ]]; do shift; done
 app=${1:-}
 [[ -n $app ]] && shift
