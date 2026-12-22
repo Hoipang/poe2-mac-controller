@@ -133,7 +133,7 @@ tools/              gen_sigs.py, verify.c, gen_steam_input.py, analysis helpers
 ## Settings
 
 Controller support, rumble, the area panel fix and the controller icon on the "Controller" input method item are set
-in the app's Settings window (**Settings…**, or ⌘,), or with `--settings` and `--set rumble=off` on the app's command
+in the app's Settings section (click **Settings** in the window, or press ⌘,), or with `--settings` and `--set rumble=off` on the app's command
 line. They are stored in `~/Library/Application Support/poe2-mac-controller/settings.json` (`enabled`, `rumble`,
 `panel_fix`, `menu_icon`; each on unless it is the JSON value `false`) and read when the game starts. Nothing goes on
 Steam's launch option, which is just `"…/launch.sh" %command%`. Updating from 0.1.2 moves any `POE2_CONTROLLER_*=…`

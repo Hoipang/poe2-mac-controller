@@ -95,7 +95,7 @@ To set it up by hand instead:
   layouts; picking one there replaces this tool's layout, and the controller then does nothing in game. If that
   happens, the app shows it and offers **Use This Tool's Layout**.
 - **Rumble:** follows the game's own vibration settings, in *Options → Input*.
-- **Settings:** in the app, click **Settings…** (or press ⌘,) to turn off controller support, rumble, the area panel
+- **Settings:** in the app, click **Settings** (or press ⌘,) to turn off controller support, rumble, the area panel
   fix or the input-method icon in the options menu. Changes apply the next time the game starts.
 
 ## Uninstall

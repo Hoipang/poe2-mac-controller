@@ -69,7 +69,8 @@ static int commandLine(NSString *cmd, NSString *arg) {
 @property NSStackView *rows;
 @property NSTextField *message;
 @property NSButton *installButton, *uninstallButton, *layoutButton;
-@property PCSettingsWindow *settings;
+@property PCSettingsView *settingsView;
+@property NSButton *settingsButton;
 @end
 
 @implementation AppDelegate
@@ -185,10 +186,18 @@ static int commandLine(NSString *cmd, NSString *arg) {
     [self refresh];
 }
 
+// The settings open and close in place, under the status.
+- (void)toggleSettings {
+    BOOL open = self.settingsView.hidden;
+    if (open) [self.settingsView load];
+    self.settingsView.hidden = !open;
+    [NSUserDefaults.standardUserDefaults setBool:open forKey:@"SettingsOpen"];  // stays as left, next time too
+    self.settingsButton.image = [NSImage imageWithSystemSymbolName:open ? @"chevron.up" : @"chevron.down" accessibilityDescription:nil];
+}
+
 - (void)showSettings:(id)sender {
     (void)sender;
-    if (!self.settings) self.settings = [PCSettingsWindow new];
-    [self.settings show];
+    [self toggleSettings];
 }
 
 - (void)showLog:(id)sender {
@@ -212,7 +221,7 @@ static int commandLine(NSString *cmd, NSString *arg) {
     NSMenuItem *item = [NSMenuItem new];
     item.submenu = appMenu;
     [bar addItem:item];
-    [appMenu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","].target = self;
+    [appMenu addItemWithTitle:@"Settings" action:@selector(showSettings:) keyEquivalent:@","].target = self;
     [appMenu addItem:NSMenuItem.separatorItem];
     [appMenu addItemWithTitle:@"Quit PoE2 Mac Controller" action:@selector(terminate:) keyEquivalent:@"q"];
     NSApp.mainMenu = bar;
@@ -240,8 +249,13 @@ static int commandLine(NSString *cmd, NSString *arg) {
     self.rows.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.rows.alignment = NSLayoutAttributeLeading;
     self.rows.spacing = 8;
-    NSButton *settings = [NSButton buttonWithTitle:@"Settings…" target:self action:@selector(showSettings:)];
+    NSButton *settings = [NSButton buttonWithTitle:@"Settings" target:self action:@selector(showSettings:)];
     settings.controlSize = NSControlSizeSmall;
+    settings.image = [NSImage imageWithSystemSymbolName:@"chevron.down" accessibilityDescription:nil];
+    settings.imagePosition = NSImageTrailing;
+    self.settingsButton = settings;
+    self.settingsView = [PCSettingsView new];
+    self.settingsView.hidden = YES;
     self.message = [self label:@"" size:12 bold:NO];
     self.message.alignment = NSTextAlignmentCenter;
     self.message.textColor = NSColor.secondaryLabelColor;
@@ -260,7 +274,7 @@ static int commandLine(NSString *cmd, NSString *arg) {
     note.textColor = NSColor.tertiaryLabelColor;
     note.alignment = NSTextAlignmentCenter;
 
-    NSStackView *all = [NSStackView stackViewWithViews:@[logo, title, sub, self.rows, settings, self.message, self.installButton, links, note]];
+    NSStackView *all = [NSStackView stackViewWithViews:@[logo, title, sub, self.rows, settings, self.settingsView, self.message, self.installButton, links, note]];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeCenterX;
     all.spacing = 14;
@@ -269,7 +283,8 @@ static int commandLine(NSString *cmd, NSString *arg) {
     [all setCustomSpacing:4 afterView:title];
     [all setCustomSpacing:24 afterView:sub];
     [all setCustomSpacing:12 afterView:self.rows];
-    [all setCustomSpacing:20 afterView:settings];
+    [all setCustomSpacing:12 afterView:settings];
+    [all setCustomSpacing:20 afterView:self.settingsView];
     [all setCustomSpacing:8 afterView:self.installButton];
     [all setCustomSpacing:18 afterView:links];
     all.translatesAutoresizingMaskIntoConstraints = NO;
@@ -291,8 +306,10 @@ static int commandLine(NSString *cmd, NSString *arg) {
         [all.bottomAnchor constraintEqualToAnchor:self.window.contentView.bottomAnchor],
         [self.message.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
         [note.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
+        [self.settingsView.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
     ]];
     [self refresh];
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"SettingsOpen"]) [self toggleSettings];
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];

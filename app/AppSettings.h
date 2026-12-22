@@ -14,7 +14,8 @@ BOOL PCSettingsWrite(NSDictionary<NSString *, NSNumber *> *values, NSString **wh
 NSColor *PCGold(void);
 NSColor *PCTile(void);
 
-// One switch per setting; each change is written at once.
-@interface PCSettingsWindow : NSWindowController
-- (void)show;
+// The settings inside the main window: one row per setting, each with an ⓘ that explains it (hover for a tooltip,
+// click for the full text). Each change is written at once.
+@interface PCSettingsView : NSView
+- (void)load;  // re-read settings.json into the switches
 @end

@@ -38,7 +38,7 @@ NSColor *PCTile(void) { return [NSColor colorWithSRGBRed:0.157 green:0.157 blue:
 
 static NSString *Title(NSString *key) {
     return @{@"enabled": @"Controller support", @"rumble": @"Rumble", @"panel_fix": @"Area panel fix",
-             @"menu_icon": @"Input-method icon in the options menu"}[key];
+             @"menu_icon": @"Input-method icon"}[key];
 }
 
 static NSString *Tip(NSString *key) {
@@ -60,39 +60,41 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     return t;
 }
 
-@implementation PCSettingsWindow {
+@implementation PCSettingsView {
     NSDictionary<NSString *, NSSwitch *> *_switches;
     NSTextField *_footer;
+    NSPopover *_popover;
 }
 
-- (instancetype)init {
-    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 380, 10)
-                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView
-                                                backing:NSBackingStoreBuffered defer:YES];
-    w.title = @"Settings";
-    w.titleVisibility = NSWindowTitleHidden;
-    w.titlebarAppearsTransparent = YES;
-    w.movableByWindowBackground = YES;
-    w.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
-    w.backgroundColor = PCTile();
-    w.releasedWhenClosed = NO;
-    if (!(self = [super initWithWindow:w])) return nil;
+- (instancetype)initWithFrame:(NSRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    self.wantsLayer = YES;
+    self.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:0.06].CGColor;
+    self.layer.cornerRadius = 10;
 
-    NSMutableArray *views = [NSMutableArray arrayWithObject:Label(@"Settings", 17, YES)];
+    NSMutableArray *views = [NSMutableArray array];
     NSMutableDictionary *switches = [NSMutableDictionary dictionary];
     for (NSString *k in PCSettingKeys()) {
         NSSwitch *s = [NSSwitch new];
+        s.controlSize = NSControlSizeSmall;
         s.target = self;
         s.action = @selector(changed:);
         s.identifier = k;
         switches[k] = s;
         NSTextField *l = Label(Title(k), 13, NO);
         [l setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-        [l setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
-        NSStackView *row = [NSStackView stackViewWithViews:@[l, s]];
-        row.distribution = NSStackViewDistributionFill;
+        NSButton *info = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:@"About this setting"]
+                                            target:self action:@selector(explain:)];
+        info.bordered = NO;
+        info.contentTintColor = NSColor.secondaryLabelColor;
+        info.identifier = k;
+        info.toolTip = Tip(k);
+        NSStackView *row = [NSStackView new];
+        row.spacing = 6;
         row.alignment = NSLayoutAttributeCenterY;
-        l.toolTip = s.toolTip = row.toolTip = Tip(k);
+        [row addView:l inGravity:NSStackViewGravityLeading];
+        [row addView:info inGravity:NSStackViewGravityLeading];
+        [row addView:s inGravity:NSStackViewGravityTrailing];
         [views addObject:row];
     }
     _switches = switches;
@@ -103,22 +105,20 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     NSStackView *all = [NSStackView stackViewWithViews:views];
     all.orientation = NSUserInterfaceLayoutOrientationVertical;
     all.alignment = NSLayoutAttributeLeading;
-    all.spacing = 14;
-    all.edgeInsets = NSEdgeInsetsMake(40, 28, 22, 28);
-    [all setCustomSpacing:18 afterView:views[0]];
-    [all setCustomSpacing:20 afterView:views[views.count - 2]];
+    all.spacing = 10;
+    all.edgeInsets = NSEdgeInsetsMake(14, 16, 12, 16);
+    [all setCustomSpacing:14 afterView:views[views.count - 2]];
     all.translatesAutoresizingMaskIntoConstraints = NO;
-    [w.contentView addSubview:all];
+    [self addSubview:all];
     NSMutableArray *c = [NSMutableArray arrayWithArray:@[
-        [all.leadingAnchor constraintEqualToAnchor:w.contentView.leadingAnchor],
-        [all.trailingAnchor constraintEqualToAnchor:w.contentView.trailingAnchor],
-        [all.topAnchor constraintEqualToAnchor:w.contentView.topAnchor],
-        [all.bottomAnchor constraintEqualToAnchor:w.contentView.bottomAnchor],
-        [all.widthAnchor constraintEqualToConstant:380],
-        [_footer.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-56],
+        [all.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+        [all.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
+        [all.topAnchor constraintEqualToAnchor:self.topAnchor],
+        [all.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
     ]];
-    for (NSUInteger i = 1; i + 1 < views.count; i++) [c addObject:[[views[i] widthAnchor] constraintEqualToAnchor:all.widthAnchor constant:-56]];
+    for (NSView *v in views) [c addObject:[v.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-32]];
     [NSLayoutConstraint activateConstraints:c];
+    [self load];
     return self;
 }
 
@@ -129,6 +129,32 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     _footer.textColor = NSColor.secondaryLabelColor;
 }
 
+// The ⓘ: the setting's explanation in a popover next to it.
+- (void)explain:(NSButton *)sender {
+    BOOL same = _popover.shown && [_popover.contentViewController.representedObject isEqual:sender.identifier];
+    [_popover close];
+    if (same) return;
+    NSTextField *t = [NSTextField wrappingLabelWithString:Tip(sender.identifier)];
+    t.font = [NSFont systemFontOfSize:12];
+    t.selectable = NO;
+    t.translatesAutoresizingMaskIntoConstraints = NO;
+    NSViewController *vc = [NSViewController new];
+    vc.representedObject = sender.identifier;
+    vc.view = [NSView new];
+    [vc.view addSubview:t];
+    [NSLayoutConstraint activateConstraints:@[
+        [t.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor constant:12],
+        [t.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor constant:-12],
+        [t.topAnchor constraintEqualToAnchor:vc.view.topAnchor constant:10],
+        [t.bottomAnchor constraintEqualToAnchor:vc.view.bottomAnchor constant:-10],
+        [t.widthAnchor constraintEqualToConstant:260],
+    ]];
+    _popover = [NSPopover new];
+    _popover.behavior = NSPopoverBehaviorTransient;
+    _popover.contentViewController = vc;
+    [_popover showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMaxY];
+}
+
 - (void)changed:(NSSwitch *)sender {
     NSMutableDictionary *v = [PCSettingsRead() mutableCopy];
     v[sender.identifier] = @(sender.state == NSControlStateValueOn);
@@ -137,12 +163,6 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     _footer.stringValue = [NSString stringWithFormat:@"Couldn't save the settings: %@", why];
     _footer.textColor = NSColor.systemRedColor;
     sender.state = sender.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
-}
-
-- (void)show {
-    [self load];
-    if (!self.window.isVisible) [self.window center];
-    [self.window makeKeyAndOrderFront:nil];
 }
 
 @end
