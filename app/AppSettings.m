@@ -62,6 +62,7 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
 
 @implementation PCSettingsView {
     NSDictionary<NSString *, NSSwitch *> *_switches;
+    NSDictionary<NSString *, NSTextField *> *_labels;
     NSTextField *_footer;
     NSPopover *_popover;
 }
@@ -73,7 +74,8 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     self.layer.cornerRadius = 10;
 
     NSMutableArray *views = [NSMutableArray array];
-    NSMutableDictionary *switches = [NSMutableDictionary dictionary];
+    NSMutableDictionary *switches = [NSMutableDictionary dictionary], *labels = [NSMutableDictionary dictionary];
+    NSString *master = PCSettingKeys().firstObject;  // the heading: everything else only applies while it's on
     for (NSString *k in PCSettingKeys()) {
         NSSwitch *s = [NSSwitch new];
         s.controlSize = NSControlSizeSmall;
@@ -81,7 +83,8 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
         s.action = @selector(changed:);
         s.identifier = k;
         switches[k] = s;
-        NSTextField *l = Label(Title(k), 13, NO);
+        NSTextField *l = [k isEqual:master] ? Label(Title(k), 14, YES) : Label(Title(k), 13, NO);
+        labels[k] = l;
         [l setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
         NSButton *info = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:@"About this setting"]
                                             target:self action:@selector(explain:)];
@@ -96,8 +99,14 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
         [row addView:info inGravity:NSStackViewGravityLeading];
         [row addView:s inGravity:NSStackViewGravityTrailing];
         [views addObject:row];
+        if ([k isEqual:master]) {
+            NSBox *line = [NSBox new];
+            line.boxType = NSBoxSeparator;
+            [views addObject:line];
+        }
     }
     _switches = switches;
+    _labels = labels;
     _footer = Label(@"Changes apply the next time the game starts.", 11, NO);
     _footer.textColor = NSColor.secondaryLabelColor;
     [views addObject:_footer];
@@ -127,6 +136,18 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     for (NSString *k in PCSettingKeys()) _switches[k].state = [v[k] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
     _footer.stringValue = @"Changes apply the next time the game starts.";
     _footer.textColor = NSColor.secondaryLabelColor;
+    [self updateDependents];
+}
+
+// While the heading's switch is off, the others keep their values but are greyed out: they don't apply.
+- (void)updateDependents {
+    NSString *master = PCSettingKeys().firstObject;
+    const BOOL on = _switches[master].state == NSControlStateValueOn;
+    for (NSString *k in PCSettingKeys()) {
+        if ([k isEqual:master]) continue;
+        _switches[k].enabled = on;
+        _labels[k].textColor = on ? NSColor.labelColor : NSColor.tertiaryLabelColor;
+    }
 }
 
 // The ⓘ: the setting's explanation in a popover next to it.
@@ -159,7 +180,7 @@ static NSTextField *Label(NSString *s, CGFloat size, BOOL bold) {
     NSMutableDictionary *v = [PCSettingsRead() mutableCopy];
     v[sender.identifier] = @(sender.state == NSControlStateValueOn);
     NSString *why = nil;
-    if (PCSettingsWrite(v, &why)) return;
+    if (PCSettingsWrite(v, &why)) { [self updateDependents]; return; }
     _footer.stringValue = [NSString stringWithFormat:@"Couldn't save the settings: %@", why];
     _footer.textColor = NSColor.systemRedColor;
     sender.state = sender.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;

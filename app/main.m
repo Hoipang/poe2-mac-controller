@@ -71,6 +71,7 @@ static int commandLine(NSString *cmd, NSString *arg) {
 @property NSButton *installButton, *uninstallButton, *layoutButton;
 @property PCSettingsView *settingsView;
 @property NSButton *settingsButton;
+@property NSStackView *content;  // everything in the window but the version
 @end
 
 @implementation AppDelegate
@@ -92,6 +93,11 @@ static int commandLine(NSString *cmd, NSString *arg) {
 }
 
 - (void)refresh {
+    [self refreshContent];
+    [self fitWindow:self.window.visible];
+}
+
+- (void)refreshContent {
     PCStatus *s = [PCInstaller status];
     for (NSView *v in self.rows.arrangedSubviews.copy) [self.rows removeView:v];
     [self.rows addArrangedSubview:[self row:s.gameFound text:s.gameFound ? @"Path of Exile 2 found" : @"Path of Exile 2 not found in Steam"]];
@@ -186,18 +192,50 @@ static int commandLine(NSString *cmd, NSString *arg) {
     [self refresh];
 }
 
-// The settings open and close in place, under the status.
-- (void)toggleSettings {
-    BOOL open = self.settingsView.hidden;
-    if (open) [self.settingsView load];
-    self.settingsView.hidden = !open;
+// The window always fits its content: the top edge stays put and the bottom moves, kept on screen.
+- (void)fitWindow:(BOOL)animated {
+    [self.content layoutSubtreeIfNeeded];
+    const NSSize fit = self.content.fittingSize;
+    const NSRect f = self.window.frame;
+    NSRect want = [self.window frameRectForContentRect:NSMakeRect(0, 0, fit.width, fit.height)];
+    want.origin.x = f.origin.x;
+    want.origin.y = NSMaxY(f) - want.size.height;
+    const NSRect screen = (self.window.screen ?: NSScreen.mainScreen).visibleFrame;
+    if (NSMinY(want) < NSMinY(screen)) want.origin.y = NSMinY(screen);
+    if (NSMaxY(want) > NSMaxY(screen)) want.origin.y = NSMaxY(screen) - want.size.height;
+    if (NSEqualRects(NSIntegralRect(want), NSIntegralRect(f))) return;
+    if (!animated) { [self.window setFrame:want display:YES]; return; }
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) {
+        c.duration = 0.2;
+        [self.window.animator setFrame:want display:YES];
+    }];
+}
+
+// The settings open and close in place under the status: the window grows or shrinks to fit, and the section fades.
+- (void)setSettingsOpen:(BOOL)open animated:(BOOL)animated {
+    if (open == !self.settingsView.hidden) return;
     [NSUserDefaults.standardUserDefaults setBool:open forKey:@"SettingsOpen"];  // stays as left, next time too
     self.settingsButton.image = [NSImage imageWithSystemSymbolName:open ? @"chevron.up" : @"chevron.down" accessibilityDescription:nil];
+    if (open) [self.settingsView load];
+    if (!animated) { self.settingsView.hidden = !open; [self fitWindow:NO]; return; }
+    if (open) {
+        self.settingsView.alphaValue = 0;
+        self.settingsView.hidden = NO;
+        [self fitWindow:YES];
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = 0.25; self.settingsView.animator.alphaValue = 1; }];
+    } else {
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext *c) { c.duration = 0.12; self.settingsView.animator.alphaValue = 0; }
+            completionHandler:^{
+                self.settingsView.hidden = YES;
+                self.settingsView.alphaValue = 1;
+                [self fitWindow:YES];
+            }];
+    }
 }
 
 - (void)showSettings:(id)sender {
     (void)sender;
-    [self toggleSettings];
+    [self setSettingsOpen:self.settingsView.hidden animated:YES];
 }
 
 - (void)showLog:(id)sender {
@@ -288,6 +326,7 @@ static int commandLine(NSString *cmd, NSString *arg) {
     [all setCustomSpacing:8 afterView:self.installButton];
     [all setCustomSpacing:18 afterView:links];
     all.translatesAutoresizingMaskIntoConstraints = NO;
+    self.content = all;
     [self.window.contentView addSubview:all];
     // The app's version, small, in the bottom-right corner.
     NSString *ver = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
@@ -303,13 +342,16 @@ static int commandLine(NSString *cmd, NSString *arg) {
         [all.leadingAnchor constraintEqualToAnchor:self.window.contentView.leadingAnchor],
         [all.trailingAnchor constraintEqualToAnchor:self.window.contentView.trailingAnchor],
         [all.topAnchor constraintEqualToAnchor:self.window.contentView.topAnchor],
-        [all.bottomAnchor constraintEqualToAnchor:self.window.contentView.bottomAnchor],
+        [all.bottomAnchor constraintLessThanOrEqualToAnchor:self.window.contentView.bottomAnchor],  // fitWindow sizes the window
+        [all.widthAnchor constraintEqualToConstant:440],
         [self.message.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
         [note.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
         [self.settingsView.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],
+        [self.rows.widthAnchor constraintEqualToAnchor:all.widthAnchor constant:-64],  // a fixed left edge: rows don't shift with their text
     ]];
-    [self refresh];
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"SettingsOpen"]) [self toggleSettings];
+    [self refreshContent];
+    [self setSettingsOpen:[NSUserDefaults.standardUserDefaults boolForKey:@"SettingsOpen"] animated:NO];
+    [self fitWindow:NO];
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
