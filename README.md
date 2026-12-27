@@ -45,8 +45,8 @@ have. It's not keyboard or mouse emulation:
   town. Install either or both, in any order: they share Steam's launch option.
 
 > [!TIP]
-> **Want more frames?** [**PoE2 Mac Boost**](https://github.com/Hoipang/poe2-mac-boost), from the same author, makes
-> the game's GPU work more efficient: on an M3 Max, town goes from **46.8 to 88.3 fps** on average (1% low 29.8 → 58.8)
+> **Want more FPS?** [**PoE2 Mac Boost**](https://github.com/Hoipang/poe2-mac-boost), from the same author, boosts
+> Path of Exile 2's frame rate on Mac: on an M3 Max, town goes from **46.8 to 88.3 fps** on average (1% low 29.8 → 58.8)
 > and maps from 65.1 to 101.0, with less stutter. It installs next to this tool in either order: the two share
 > Steam's launch option.
 
