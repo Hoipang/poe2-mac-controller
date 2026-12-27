@@ -30,6 +30,8 @@ static BOOL gameRunning(void) {
 + (NSString *)dataDir { return SLFolder(SLController); }
 + (NSString *)legacyDir { return [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/poe2-mac-gamepad"]; }
 + (NSString *)launcher { return SLLauncher(SLController); }
+// What launch.sh (an Apple Silicon program, scripts/launch.c) runs: the launcher script itself.
++ (NSString *)launcherScript { return [self.dataDir stringByAppendingPathComponent:@"launch.zsh"]; }
 + (NSString *)library { return SLLibrary(SLController); }
 + (NSString *)stateFile { return [self.dataDir stringByAppendingPathComponent:@"steam-previous.json"]; }  // Steam Input's previous value
 + (NSString *)launchRecord { return [self.dataDir stringByAppendingPathComponent:@"launch-previous.json"]; }  // SharedLaunch's
@@ -111,6 +113,7 @@ static BOOL gameRunning(void) {
     s.installed = [NSFileManager.defaultManager fileExistsAtPath:self.library] && [NSFileManager.defaultManager isExecutableFileAtPath:self.launcher];
     s.upToDate = s.installed && [self sameFile:self.library as:[self resource:@"libpoe2controller.dylib"]] &&
                  [self sameFile:self.launcher as:[self resource:@"launch.sh"]] &&
+                 [self sameFile:self.launcherScript as:[self resource:@"launch.zsh"]] &&
                  [NSFileManager.defaultManager fileExistsAtPath:[self.dataDir stringByAppendingPathComponent:@"peer"]];
     NSString *cfg = SCConfigPath();
     SLState sl = SLRead(cfg, SLController);
@@ -150,6 +153,7 @@ static BOOL gameRunning(void) {
     NSError *e = nil;
     if (![fm createDirectoryAtPath:self.dataDir withIntermediateDirectories:YES attributes:nil error:&e] ||
         ![self put:[self resource:@"libpoe2controller.dylib"] to:self.library error:&e] ||
+        ![self put:[self resource:@"launch.zsh"] to:self.launcherScript error:&e] ||  // before launch.sh, which runs it
         ![self put:[self resource:@"launch.sh"] to:self.launcher error:&e]) {
         if (message) *message = [NSString stringWithFormat:@"Couldn't copy the files: %@", e.localizedDescription];
         return PCFailed;

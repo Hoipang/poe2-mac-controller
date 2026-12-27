@@ -125,7 +125,8 @@ src/resolver.h      signature search, shared with tools/verify.c
 src/sigs.h          generated signatures
 app/                the app: window and command line (main.m), install (Installer.m), Steam Input and layouts
                     (SteamConfig.m), the launch option shared with Boost (SharedLaunch.m), Settings (AppSettings.m)
-scripts/launch.sh   the launcher in the Steam launch option, shared with PoE2 Mac Boost
+scripts/launch.c    launch.sh, the Apple Silicon program on the Steam launch option, shared with PoE2 Mac Boost
+scripts/launch.zsh  the launcher script it runs, shared with PoE2 Mac Boost
 steam_input/        the Steam Input action manifest and default layouts
 tools/              gen_sigs.py, verify.c, gen_steam_input.py, analysis helpers
 ```
@@ -140,9 +141,16 @@ Steam's launch option, which is just `"…/launch.sh" %command%`. Updating from 
 left on the launch option into `settings.json`.
 
 Why a launcher: on macOS, Steam doesn't take `NAME=value` in front of the command (it tries to run `NAME=value` as the
-program: "OS Error 260"), and `%command%` is the game's `.app` bundle. `scripts/launch.sh` starts the bundle the normal
+program: "OS Error 260"), and `%command%` is the game's `.app` bundle. `scripts/launch.zsh` starts the bundle the normal
 macOS way (`open`, as Steam does, so the game's full-screen setting applies), adds the library, passes Steam's
 variables for the game on, and waits until the game quits.
+
+Steam starts a launch option's command preferring Intel code (it asks for x86_64 first, then arm64). A script there
+would run its shell under Rosetta, which macOS 27 doesn't install by default, and Steam then says "Failed to start
+process for this game: OS Error 0". So the file on the launch option, `launch.sh`, is `scripts/launch.c`: a small
+program built for Apple Silicon only, which runs natively and runs the launcher script, `launch.zsh`, beside it. It
+keeps the name `launch.sh` so the launch option and older versions of either app see the same launcher as before.
+Installing either app takes the launch option over from the other app's older script launcher.
 
 ### Sharing the launch option with PoE2 Mac Boost
 

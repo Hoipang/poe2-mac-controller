@@ -27,6 +27,7 @@ typedef NS_ENUM(NSInteger, PCInstallResult) {
 @interface PCInstaller : NSObject
 + (NSString *)dataDir;
 + (NSString *)launcher;
++ (NSString *)launcherScript;   // launch.zsh, which launch.sh runs
 + (NSString *)logPath;
 + (PCStatus *)status;
 + (PCInstallResult)install:(NSString **)message;

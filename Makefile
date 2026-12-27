@@ -4,7 +4,8 @@ GAME_EXE  := $(GAME_APP)/Contents/MacOS/Path of Exile 2
 SDK      := $(shell xcrun --show-sdk-path)
 GEN      := build/gen
 ARCH     := -arch arm64 -mmacosx-version-min=13.0
-CFLAGS   := -O2 -g -Wall -Wextra -Werror $(ARCH) -I$(GEN) -Isrc
+VERSION  := 0.1.5
+CFLAGS   := -O2 -g -Wall -Wextra -Werror $(ARCH) -I$(GEN) -Isrc -DVERSION='"$(VERSION)"'
 MIGSRC   := $(GEN)/mach_excServer.c $(GEN)/mach_excUser.c
 LIB_SRC  := src/main.m src/pads.m src/steam_input.c src/xdev.c src/bundles.c src/backend.c src/gates.c src/haptics.c src/options.c src/settings.m src/triggers.c src/stats.c src/panel.c src/hwbp.c src/diag.m
 LIB_HDR  := src/sigs.h src/resolver.h src/hwbp.h src/pads.h src/backend.h src/gates.h src/haptics.h src/options.h src/triggers.h src/panel.h src/stats.h src/log.h src/bundles.h src/diag.h src/steam_input.h src/settings.h
@@ -101,11 +102,18 @@ build/test/libdummy.dylib: | build/test
 	printf 'int poe2_dummy;\n' > build/test/dummy.c
 	clang $(ARCH) -dynamiclib -o $@ build/test/dummy.c
 	codesign -f -s - $@
-launcher-test: build/test/print_env build/test/libdummy.dylib scripts/launch.sh tests/test_launcher.sh
+# launch.sh: Apple Silicon only, so Steam (which prefers Intel code) runs it natively (scripts/launch.c).
+build/launch: scripts/launch.c | build
+	clang $(ARCH) -O2 -Wall -Wextra -Werror -o $@ scripts/launch.c
+
+build/test/steam_spawn: tests/steam_spawn.c | build/test
+	clang $(ARCH) -Wall -Wextra -Werror -o $@ tests/steam_spawn.c
+
+launcher-test: build/launch build/test/print_env build/test/libdummy.dylib build/test/steam_spawn scripts/launch.zsh tests/test_launcher.sh
 	tests/test_launcher.sh
 
 # The app's command line on a temp home and a stand-in Steam folder (never the real ones).
-installer-test: build/app-bin scripts/launch.sh tests/test_installer.sh
+installer-test: build/app-bin build/launch scripts/launch.zsh tests/test_installer.sh
 	tests/test_installer.sh
 
 # A temp home for both HOME and CFFIXED_USER_HOME (what NSHomeDirectory follows, e.g. diag.m looking at Steam): never
@@ -135,7 +143,6 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 	build/test/test_triggers
 
 # The app (the download): the library, launcher, layouts and checker inside; it installs them and sets Steam up.
-VERSION := 0.1.4
 APP := build/PoE2 Mac Controller.app
 APP_SRC := app/main.m app/Installer.m app/SteamConfig.m app/SteamVDF.m app/SharedLaunch.m app/AppSettings.m
 build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h app/SteamVDF.h app/SharedLaunch.h app/AppSettings.h | build
@@ -149,11 +156,12 @@ build/AppIcon.icns: assets/logo.png
 	done
 	iconutil -c icns -o $@ build/AppIcon.iconset
 
-app: build/libpoe2controller.dylib build/verify build/app-bin build/AppIcon.icns app/Info.plist scripts/launch.sh steam_input/manifest.vdf
+app: build/libpoe2controller.dylib build/verify build/app-bin build/AppIcon.icns app/Info.plist build/launch scripts/launch.zsh steam_input/manifest.vdf
 	rm -rf "$(APP)" && mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	sed 's/VERSION/$(VERSION)/g' app/Info.plist > "$(APP)/Contents/Info.plist"
 	cp build/app-bin "$(APP)/Contents/MacOS/PoE2 Mac Controller"
-	cp build/libpoe2controller.dylib build/verify scripts/launch.sh build/AppIcon.icns "$(APP)/Contents/Resources/"
+	cp build/libpoe2controller.dylib build/verify scripts/launch.zsh build/AppIcon.icns "$(APP)/Contents/Resources/"
+	cp build/launch "$(APP)/Contents/Resources/launch.sh"
 	cp -R steam_input "$(APP)/Contents/Resources/"
 	strip -S "$(APP)/Contents/Resources/libpoe2controller.dylib"  # the shipped copy: no debug symbols (they carry this machine's paths)
 	codesign -f -s - "$(APP)/Contents/Resources/verify" "$(APP)/Contents/Resources/libpoe2controller.dylib"

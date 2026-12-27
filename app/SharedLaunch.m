@@ -18,6 +18,14 @@ NSString *SLLibrary(SLProject p) {
 static NSString *PeerFile(SLProject p) { return [SLFolder(p) stringByAppendingPathComponent:@"peer"]; }
 static NSString *PreviousFile(SLProject p) { return [SLFolder(p) stringByAppendingPathComponent:@"launch-previous.json"]; }
 static BOOL exists(NSString *path) { return [NSFileManager.defaultManager fileExistsAtPath:path]; }
+// A launcher from before launch.sh became an Apple Silicon program (controller 0.1.4, boost 0.1.0 and older): a script.
+// Steam runs a script's shell under Rosetta, which macOS 27 doesn't install by default, so the game won't start.
+static BOOL oldScript(NSString *path) {
+    NSFileHandle *h = [NSFileHandle fileHandleForReadingAtPath:path];
+    NSData *d = [h readDataUpToLength:2 error:NULL];
+    [h closeFile];
+    return d.length == 2 && !memcmp(d.bytes, "#!", 2);
+}
 
 BOOL SLWritePeerFile(SLProject me, NSString **why) {
     [NSFileManager.defaultManager createDirectoryAtPath:SLFolder(me) withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -69,7 +77,9 @@ static SLHost hostOf(NSString *line, SLProject me) {
     if (!path) return SLHostNone;
     if (!exists(path)) return SLHostMissing;
     if ([path isEqual:SLLauncher(me)]) return SLHostSelf;
-    if ([path isEqual:SLLauncher(Peer(me))]) return SLHostPeer;
+    // The peer's launcher from an older version (a script): replaced in place like none, so updating either project
+    // fixes the launch; that version takes over the line again by the same rules.
+    if ([path isEqual:SLLauncher(Peer(me))]) return oldScript(path) ? SLHostNone : SLHostPeer;
     return SLHostNone;  // an older install's launcher, still on disk: replaced like none
 }
 

@@ -2,6 +2,9 @@
 // byte-identical, with the other project: keep it free of anything specific to one of the two.
 //
 // Each project installs into its own folder (launch.sh, its library, and a `peer` file saying it follows these rules).
+// launch.sh is an Apple Silicon program that runs launch.zsh beside it (scripts/launch.c); before controller 0.1.5 and
+// boost 0.1.1 it was the script itself, which Steam runs under Rosetta. The peer's launcher still a script counts as no
+// host, so installing either project takes the line over and the game starts without Rosetta.
 // The line holds one launcher, the host's: "<host>/launch.sh" %command%, with anything else already there kept around
 // it. Each launcher also loads the other project's library, so the second install leaves the line alone. Uninstalling
 // the host hands the line over to the other project, or, if it is the last one, puts back the line from before either

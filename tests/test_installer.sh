@@ -17,7 +17,7 @@ check() {  # name, expected, actual
 # The app's resources: the launcher and layouts from the source tree, a stand-in library.
 res=$tmp/resources
 mkdir -p $res
-cp $root/scripts/launch.sh $res/; cp -R $root/steam_input $res/
+cp $root/build/launch $res/launch.sh; cp $root/scripts/launch.zsh $res/; cp -R $root/steam_input $res/
 print 'stand-in library' > $res/libpoe2controller.dylib
 
 # localconfig.vdf (the layout of tests/test_steam_config.m): another game's options, another block, and Path of Exile 2's
@@ -82,8 +82,9 @@ line() {  # the game's launch options, unescaped; (none) if absent
     [[ -n $l ]] && print -r -- ${l//\\\"/\"} || print "(none)"
 }
 input() { local v=$(sed -n 's/^[[:space:]]*"UseSteamControllerConfig"[[:space:]]*"\(.*\)"$/\1/p' $cfg); print -r -- "${v:-(none)}"; }
-fakeBoost() {  # an installed PoE2 Mac Boost (peer file unless "old")
-    mkdir -p "$B"; cp $root/scripts/launch.sh "$B/launch.sh"; print 'boost' > "$B/libpoe2boost.dylib"
+fakeBoost() {  # an installed PoE2 Mac Boost (peer file unless "old"; "script": 0.1.0, whose launch.sh is the script)
+    mkdir -p "$B"; cp $root/build/launch "$B/launch.sh"; cp $root/scripts/launch.zsh "$B/launch.zsh"; print 'boost' > "$B/libpoe2boost.dylib"
+    [[ ${1:-} == script ]] && cp $root/scripts/launch.zsh "$B/launch.sh"
     [[ ${1:-} == old ]] || print 1 > "$B/peer"
 }
 
@@ -96,7 +97,8 @@ check "install_fresh: exit 0" 0 $rc
 check "install_fresh: launch option" "\"$C/launch.sh\" %command%" "$(line)"
 check "install_fresh: Steam Input on" 2 "$(input)"
 check "install_fresh: peer file" 1 "$(cat "$C/peer" 2>/dev/null)"
-check "install_fresh: files copied" "yes" "$([[ -x $C/launch.sh && -f $C/libpoe2controller.dylib && -d $C/steam_input ]] && print yes)"
+check "install_fresh: files copied" "yes" "$([[ -x $C/launch.sh && -f $C/launch.zsh && -f $C/libpoe2controller.dylib && -d $C/steam_input ]] && print yes)"
+check "install_fresh: launch.sh is the Apple Silicon launcher" "arm64" "$(lipo -archs $C/launch.sh 2>/dev/null)"
 check "install_fresh: original line saved" '{"launch_options":null}' "$(cat "$C/launch-previous.json" 2>/dev/null)"
 check "install_fresh: other games untouched" 1 "$(grep -c '"-novid"' $cfg)"
 
@@ -191,6 +193,19 @@ check "install_next_to_boost: status" "ok  Steam launch option: PoE2 Mac Boost's
 # uninstall_next_to_boost: boost is host; the controller goes, the line stays
 out=$(app --uninstall 2>&1); rc=$?
 check "uninstall_next_to_boost: exit 0, message, line unchanged" "0|Uninstalled. PoE2 Mac Boost stays set up in Steam; Steam Input is back to what it was.|\"$B/launch.sh\" %command%" "$rc|$out|$(line)"
+
+# install_next_to_boost_010: boost 0.1.0 is host with its script launcher (Steam runs it under Rosetta, which macOS 27
+# doesn't install by default): the controller takes the line over, so the game starts natively
+fresh oldhost '\"<B>/launch.sh\" %command% -nologo'
+fakeBoost script
+print '{"launch_options":"-nologo"}' > "$B/launch-previous.json"
+check "install_next_to_boost_010: status before" "--  Steam launch option: not set" "$(app --status | grep 'Steam launch option')"
+out=$(app --install 2>&1); rc=$?
+check "install_next_to_boost_010: takes the line over, with the record" "0|\"$C/launch.sh\" %command% -nologo|{\"launch_options\":\"-nologo\"}|moved" \
+    "$rc|$(line)|$(cat "$C/launch-previous.json" 2>/dev/null)|$([[ -e $B/launch-previous.json ]] && print left || print moved)"
+check "install_next_to_boost_010: status after" "ok  Steam launch option" "$(app --status | grep 'Steam launch option')"
+out=$(app --uninstall 2>&1); rc=$?
+check "install_next_to_boost_010: uninstall hands the line back to boost" "0|\"$B/launch.sh\" %command% -nologo" "$rc|$(line)"
 
 # uninstall_clears_missing_boost: boost was host, its folder deleted by hand; the last uninstall must not leave a
 # launcher that doesn't exist (the game would no longer start from Steam)

@@ -57,7 +57,8 @@ static void checkOthers(void) {
 // An installed project's files: folder, launch.sh, library, and (if it follows these rules) the peer file.
 static void fakeInstall(SLProject p, BOOL withPeerFile) {
     [NSFileManager.defaultManager createDirectoryAtPath:SLFolder(p) withIntermediateDirectories:YES attributes:nil error:NULL];
-    [@"#!/bin/sh\n" writeToFile:SLLauncher(p) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    static const unsigned char machO[] = {0xcf, 0xfa, 0xed, 0xfe};  // launch.sh is an Apple Silicon program (scripts/launch.c)
+    [[NSData dataWithBytes:machO length:sizeof machO] writeToFile:SLLauncher(p) atomically:YES];
     [@"" writeToFile:SLLibrary(p) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     if (withPeerFile) SLWritePeerFile(p, NULL);
 }
@@ -323,6 +324,26 @@ int main(void) {
         fakeInstall(SLBoost, YES);
         [NSFileManager.defaultManager removeItemAtPath:SLLauncher(SLBoost) error:NULL];
         CHECK(uninstall(SLController) && [line() isEqual:@"-a %command%"] && !exists(previousFile(SLBoost)), "a peer without launch.sh: restored, not handed over");
+
+        // The peer's launcher from before launch.sh became an Apple Silicon program (a script Steam runs under Rosetta):
+        // installing takes the line over in place, with the peer's record; the old version then gets it back by the
+        // same rules, and the last uninstall still restores the original.
+        reset(@"-a %command%");
+        install(SLBoost);
+        [@"#!/bin/zsh\n" writeToFile:SLLauncher(SLBoost) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        CHECK(SLRead(cfg, SLController).host == SLHostNone && SLRead(cfg, SLBoost).host == SLHostSelf,
+              "old_script_peer_host: seen as no host by the other project, as its own by itself");
+        CHECK(install(SLController) && [line() isEqual:hosted(@"-a <L> %command%", SLController)] && oneInstalledHost() &&
+              [previous(SLController) isEqual:@"-a %command%"], "old_script_peer_host: installing takes the line over, with the record: %s", shown());
+        CHECK(uninstall(SLController) && [line() isEqual:hosted(@"-a <L> %command%", SLBoost)],
+              "old_script_peer_host: uninstalling hands the line back: %s", shown());
+        CHECK(uninstall(SLBoost) && [line() isEqual:@"-a %command%"], "old_script_peer_host: the last uninstall restores: %s", shown());
+        // My own launcher still a script (the update copies the new one): still mine, nothing to change on the line.
+        reset(@"-a %command%");
+        install(SLController);
+        [@"#!/bin/zsh\n" writeToFile:SLLauncher(SLController) atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        CHECK(SLRead(cfg, SLController).host == SLHostSelf && install(SLController) && [line() isEqual:hosted(@"-a <L> %command%", SLController)],
+              "old_script_self_host: still mine: %s", shown());
 
         // steam_open_writes_nothing
         reset(@"-novid %command%");

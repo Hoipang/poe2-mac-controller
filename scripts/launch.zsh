@@ -1,6 +1,9 @@
 #!/bin/zsh
 # Steam Launch Options launcher, shared by poe2-mac-controller and poe2-mac-boost (the same file in both).
-#   Launch Options:  "<this script>" %command%
+#   Launch Options:  "<folder>/launch.sh" %command%
+# launch.sh is scripts/launch.c, an Apple Silicon program that runs this script (installed beside it as launch.zsh).
+# Steam starts launch-option commands preferring Intel code; a script there would run its shell under Rosetta, which
+# macOS 27 doesn't install by default ("Failed to start process for this game: OS Error 0").
 # The folder this script sits in is the host: its library is always loaded. The other project is the peer: its library
 # is added when it is installed (its folder has a "peer" file and its library), so either project's launch option
 # loads both. Leading NAME=value arguments (left over from older launch options) are skipped, not exported.
