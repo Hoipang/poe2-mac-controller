@@ -41,6 +41,14 @@ have. It's not keyboard or mouse emulation:
   Steam Deck and generic pads, with Steam's button remapping.
 - ⚙️ **"Controller" in Options → Input:** plus the game's controller and vibration settings.
 - 🧹 **Clean install:** no game file is changed; uninstall restores everything.
+- 🤝 **Works with [PoE2 Mac Boost](https://github.com/Hoipang/poe2-mac-boost)**, which raises the frame rate by about 90% in
+  town. Install either or both, in any order: they share Steam's launch option.
+
+> [!TIP]
+> **Want more frames?** [**PoE2 Mac Boost**](https://github.com/Hoipang/poe2-mac-boost), from the same author, makes
+> the game's GPU work more efficient: on an M3 Max, town goes from **46.8 to 88.3 fps** on average (1% low 29.8 → 58.8)
+> and maps from 65.1 to 101.0, with less stutter. It installs next to this tool in either order: the two share
+> Steam's launch option.
 
 > [!WARNING]
 > **Unofficial, and against the game's rules.** Grinding Gear Games' Terms of Use forbid modifying the game client,
@@ -95,8 +103,9 @@ To set it up by hand instead:
   layouts; picking one there replaces this tool's layout, and the controller then does nothing in game. If that
   happens, the app shows it and offers **Use This Tool's Layout**.
 - **Rumble:** follows the game's own vibration settings, in *Options → Input*.
-- **Settings:** in the app, click **Settings** (or press ⌘,) to turn off controller support, rumble, the area panel
-  fix or the input-method icon in the options menu. Changes apply the next time the game starts.
+- **Settings:** in the app, click **Settings** (or press ⌘,) to open them in the window: controller support (the master
+  switch), rumble, the area panel fix and the input-method icon in the options menu. The ⓘ next to each says what it
+  does. Changes apply the next time the game starts.
 
 ## Uninstall
 

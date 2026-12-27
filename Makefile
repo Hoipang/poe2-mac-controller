@@ -135,7 +135,7 @@ test: build/test/test_backend build/test/test_hwbp build/test/test_panel build/t
 	build/test/test_triggers
 
 # The app (the download): the library, launcher, layouts and checker inside; it installs them and sets Steam up.
-VERSION := 0.1.3
+VERSION := 0.1.4
 APP := build/PoE2 Mac Controller.app
 APP_SRC := app/main.m app/Installer.m app/SteamConfig.m app/SteamVDF.m app/SharedLaunch.m app/AppSettings.m
 build/app-bin: $(APP_SRC) app/Installer.h app/SteamConfig.h app/SteamVDF.h app/SharedLaunch.h app/AppSettings.h | build
